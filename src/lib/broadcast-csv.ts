@@ -49,12 +49,15 @@ export type ParseBroadcastCsvResult =
     }
   | { ok: false; error: BroadcastCsvError };
 
-export function parseBroadcastCsv(text: string): ParseBroadcastCsvResult {
+export function parseBroadcastCsv(
+  text: string,
+  defaultCountryCode?: string
+): ParseBroadcastCsvResult {
   const { rows, hasPhoneColumn } = parseContactCsv(text);
 
   if (!hasPhoneColumn) return { ok: false, error: 'missing_phone_column' };
 
-  const { unique, duplicates, invalid } = dedupeByPhone(rows);
+  const { unique, duplicates, invalid } = dedupeByPhone(rows, defaultCountryCode);
   if (unique.length === 0) return { ok: false, error: 'no_valid_rows' };
 
   return {

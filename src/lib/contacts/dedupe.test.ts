@@ -79,6 +79,41 @@ describe("dedupeByPhone", () => {
     expect(duplicates).toBe(0);
     expect(invalid).toBe(1);
   });
+
+  it("normalizes national numbers to E.164 when defaultCountryCode is provided", () => {
+    const { unique, duplicates, invalid } = dedupeByPhone(
+      [
+        { phone: "9876543210", name: "National" },
+        { phone: "919876543210", name: "MissingPlus" },
+        { phone: "+919876543210", name: "Dupe" },
+        { phone: "09876543211", name: "WithTrunk" },
+      ],
+      "91"
+    );
+    expect(unique).toHaveLength(2);
+    expect(unique[0]).toEqual({ phone: "+919876543210", name: "National" });
+    expect(unique[1]).toEqual({ phone: "+919876543211", name: "WithTrunk" });
+    expect(duplicates).toBe(2);
+    expect(invalid).toBe(0);
+  });
+
+  it("provides detailed reason lists for duplicates and invalid numbers", () => {
+    const { duplicateDetails, invalidDetails } = dedupeByPhone(
+      [
+        { phone: "9876543210", name: "User1" },
+        { phone: "9876543210", name: "User1Dupe" },
+        { phone: "", name: "Blank" },
+        { phone: "123", name: "Short" },
+      ],
+      "91"
+    );
+    expect(duplicateDetails).toHaveLength(1);
+    expect(duplicateDetails[0].phone).toBe("+919876543210");
+    expect(duplicateDetails[0].name).toBe("User1Dupe");
+    expect(invalidDetails).toHaveLength(2);
+    expect(invalidDetails[0].reason).toBe("Empty phone cell");
+    expect(invalidDetails[1].reason).toContain("Too short");
+  });
 });
 
 describe("findExistingContact", () => {

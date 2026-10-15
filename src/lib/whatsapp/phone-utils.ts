@@ -138,3 +138,145 @@ export function phoneVariants(sanitized: string): string[] {
 export function isRecipientNotAllowedError(message: string): boolean {
   return /131030|not in allowed list|not in the allowed list/i.test(message)
 }
+
+/**
+ * Common country definitions for phone number parsing and UI country selection.
+ */
+export interface CountryCodeItem {
+  code: string; // digits only, e.g. "91"
+  iso: string; // ISO 3166-1 alpha-2, e.g. "IN"
+  name: string; // e.g. "India"
+  flag: string; // emoji flag, e.g. "🇮🇳"
+  nationalLength?: number | number[]; // standard national subscriber number digit count(s)
+}
+
+export const POPULAR_COUNTRY_CODES: CountryCodeItem[] = [
+  { code: '91', iso: 'IN', name: 'India', flag: '🇮🇳', nationalLength: 10 },
+  { code: '1', iso: 'US', name: 'United States / Canada', flag: '🇺🇸', nationalLength: 10 },
+  { code: '44', iso: 'GB', name: 'United Kingdom', flag: '🇬🇧', nationalLength: 10 },
+  { code: '971', iso: 'AE', name: 'United Arab Emirates', flag: '🇦🇪', nationalLength: 9 },
+  { code: '966', iso: 'SA', name: 'Saudi Arabia', flag: '🇸🇦', nationalLength: 9 },
+  { code: '55', iso: 'BR', name: 'Brazil', flag: '🇧🇷', nationalLength: [10, 11] },
+  { code: '52', iso: 'MX', name: 'Mexico', flag: '🇲🇽', nationalLength: 10 },
+  { code: '62', iso: 'ID', name: 'Indonesia', flag: '🇮🇩', nationalLength: [9, 10, 11, 12] },
+  { code: '49', iso: 'DE', name: 'Germany', flag: '🇩🇪', nationalLength: [10, 11] },
+  { code: '34', iso: 'ES', name: 'Spain', flag: '🇪🇸', nationalLength: 9 },
+  { code: '33', iso: 'FR', name: 'France', flag: '🇫🇷', nationalLength: 9 },
+  { code: '61', iso: 'AU', name: 'Australia', flag: '🇦🇺', nationalLength: 9 },
+  { code: '65', iso: 'SG', name: 'Singapore', flag: '🇸🇬', nationalLength: 8 },
+  { code: '60', iso: 'MY', name: 'Malaysia', flag: '🇲🇾', nationalLength: [9, 10] },
+  { code: '234', iso: 'NG', name: 'Nigeria', flag: '🇳🇬', nationalLength: 10 },
+  { code: '27', iso: 'ZA', name: 'South Africa', flag: '🇿🇦', nationalLength: 9 },
+  { code: '92', iso: 'PK', name: 'Pakistan', flag: '🇵🇰', nationalLength: 10 },
+  { code: '880', iso: 'BD', name: 'Bangladesh', flag: '🇧🇩', nationalLength: 10 },
+  { code: '63', iso: 'PH', name: 'Philippines', flag: '🇵🇭', nationalLength: 10 },
+  { code: '20', iso: 'EG', name: 'Egypt', flag: '🇪🇬', nationalLength: 10 },
+  { code: '90', iso: 'TR', name: 'Turkey', flag: '🇹🇷', nationalLength: 10 },
+  { code: '39', iso: 'IT', name: 'Italy', flag: '🇮🇹', nationalLength: 10 },
+  { code: '7', iso: 'RU', name: 'Russia / Kazakhstan', flag: '🇷🇺', nationalLength: 10 },
+  { code: '81', iso: 'JP', name: 'Japan', flag: '🇯🇵', nationalLength: 10 },
+  { code: '82', iso: 'KR', name: 'South Korea', flag: '🇰🇷', nationalLength: [9, 10] },
+  { code: '84', iso: 'VN', name: 'Vietnam', flag: '🇻🇳', nationalLength: [9, 10] },
+  { code: '57', iso: 'CO', name: 'Colombia', flag: '🇨🇴', nationalLength: 10 },
+  { code: '54', iso: 'AR', name: 'Argentina', flag: '🇦🇷', nationalLength: 10 },
+];
+
+/**
+ * Normalize a phone number to standard international E.164 format (with leading `+`).
+ *
+ * Handles:
+ * - Already valid international numbers with `+` (e.g. "+91 98765 43210" -> "+919876543210")
+ * - International dialing prefix "00" (e.g. "00919876543210" -> "+919876543210")
+ * - Excel scientific notation (e.g. "9.19876E+11" -> "+919876000000")
+ * - Excel stripped `+` where country code digits are already present (e.g. "919876543210" with default "91" -> "+919876543210")
+ * - Local / national format numbers with defaultCountryCode (e.g. "9876543210" with default "91" -> "+919876543210")
+ * - Domestic trunk prefix "0" (e.g. "09876543210" with default "91" -> "+919876543210")
+ *
+ * Returns normalized "+<digits>" string or null if invalid.
+ */
+export function normalizeToInternationalPhone(
+  raw: string | null | undefined,
+  defaultCountryCode?: string
+): string | null {
+  if (!raw) return null;
+
+  let str = raw.trim();
+  if (!str) return null;
+
+  // 1. Handle Excel scientific notation if present (e.g. 9.19876E+11 or 9.8765E+09)
+  if (/^[0-9]+(\.[0-9]+)?[eE]\+[0-9]+$/.test(str)) {
+    const num = Number(str);
+    if (Number.isFinite(num)) {
+      str = BigInt(Math.round(num)).toString();
+    }
+  }
+
+  // Remove common separators and noise
+  const compact = str.replace(/[\s().-]/g, '');
+  if (!compact) return null;
+
+  // 2. If it already has an explicit `+`, validate standard E.164
+  if (compact.startsWith('+')) {
+    const digits = compact.slice(1);
+    if (/^\d+$/.test(digits) && isValidE164(digits)) {
+      return '+' + digits;
+    }
+    return null;
+  }
+
+  // 3. International prefix "00" (e.g. "00919876543210")
+  if (compact.startsWith('00') && compact.length > 2) {
+    const digits = compact.slice(2);
+    if (/^\d+$/.test(digits) && isValidE164(digits)) {
+      return '+' + digits;
+    }
+  }
+
+  // Clean default country code to digits only (e.g. "+91" -> "91")
+  const cc = defaultCountryCode ? defaultCountryCode.replace(/\D/g, '') : '';
+
+  // If no default country code is provided, we do NOT guess national numbers
+  // (preserves the issue #586 safety guarantee).
+  if (!cc) {
+    return null;
+  }
+
+  // Digits only from input
+  const allDigits = compact.replace(/\D/g, '');
+  if (!allDigits) return null;
+
+  // Strip leading trunk zero for national dialing (e.g. 09876543210 -> 9876543210)
+  const strippedTrunk = allDigits.replace(/^0+/, '');
+  if (!strippedTrunk) return null;
+
+  // Check known country metadata if available
+  const countryMeta = POPULAR_COUNTRY_CODES.find((c) => c.code === cc);
+  const nationalLengths = countryMeta?.nationalLength
+    ? Array.isArray(countryMeta.nationalLength)
+      ? countryMeta.nationalLength
+      : [countryMeta.nationalLength]
+    : null;
+
+  // Case A: The number ALREADY starts with the country code digits (e.g. "919876543210")
+  if (strippedTrunk.startsWith(cc) && strippedTrunk.length > cc.length) {
+    const remainder = strippedTrunk.slice(cc.length);
+    if (nationalLengths) {
+      if (nationalLengths.includes(remainder.length)) {
+        return '+' + strippedTrunk;
+      }
+    } else {
+      // Generic check: if remainder is a plausible national number (7-14 digits)
+      if (remainder.length >= 7 && remainder.length <= 14 && isValidE164(strippedTrunk)) {
+        return '+' + strippedTrunk;
+      }
+    }
+  }
+
+  // Case B: The number is national format without the country code (e.g. "9876543210" or "09876543210")
+  const full = cc + strippedTrunk;
+  if (isValidE164(full)) {
+    return '+' + full;
+  }
+
+  return null;
+}
