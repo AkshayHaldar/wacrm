@@ -6,7 +6,10 @@ import {
   hashInviteToken,
   inviteExpiresAt,
   inviteUrl,
+  isPlaceholderHost,
+  isPlaceholderUrl,
   MAX_INVITE_EXPIRY_DAYS,
+  resolveInviteBaseUrl,
 } from "./invitations";
 
 describe("generateInviteToken", () => {
@@ -142,3 +145,139 @@ describe("inviteExpiresAt", () => {
     expect(out.toISOString()).toBe(expected.toISOString());
   });
 });
+
+describe("isPlaceholderHost", () => {
+  it("identifies standard dummy and example hosts", () => {
+    expect(isPlaceholderHost("example.com")).toBe(true);
+    expect(isPlaceholderHost("crm.example.com")).toBe(true);
+    expect(isPlaceholderHost("sub.domain.example.com")).toBe(true);
+    expect(isPlaceholderHost("your-crm.example.com")).toBe(true);
+    expect(isPlaceholderHost("test.invalid")).toBe(true);
+    expect(isPlaceholderHost("test.test")).toBe(true);
+  });
+
+  it("permits real hosts and domains", () => {
+    expect(isPlaceholderHost("wacrm-mu-wine.vercel.app")).toBe(false);
+    expect(isPlaceholderHost("mycompany.com")).toBe(false);
+    expect(isPlaceholderHost("business.in")).toBe(false);
+    expect(isPlaceholderHost("crm.app.co.uk")).toBe(false);
+    expect(isPlaceholderHost("localhost:3000")).toBe(false);
+  });
+});
+
+describe("isPlaceholderUrl", () => {
+  it("detects placeholder URLs", () => {
+    expect(isPlaceholderUrl("https://crm.example.com")).toBe(true);
+    expect(isPlaceholderUrl("https://crm.example.com/join/123")).toBe(true);
+    expect(isPlaceholderUrl("http://example.com")).toBe(true);
+  });
+
+  it("detects valid URLs", () => {
+    expect(isPlaceholderUrl("https://wacrm-mu-wine.vercel.app")).toBe(false);
+    expect(isPlaceholderUrl("https://mycompany.in")).toBe(false);
+    expect(isPlaceholderUrl("https://app.examplebrand.com")).toBe(false);
+  });
+});
+
+describe("resolveInviteBaseUrl", () => {
+  it("resolves from x-forwarded-host and x-forwarded-proto (Vercel deploy)", () => {
+    const req = new Request("https://internal.vercel/api/account/invitations", {
+      headers: {
+        "x-forwarded-host": "wacrm-mu-wine.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+
+    expect(resolveInviteBaseUrl(req)).toBe("https://wacrm-mu-wine.vercel.app");
+  });
+
+  it("dynamically resolves to custom domains like .com or .in", () => {
+    const reqCom = new Request("https://internal/api/account/invitations", {
+      headers: {
+        "x-forwarded-host": "mycrm.com",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(resolveInviteBaseUrl(reqCom)).toBe("https://mycrm.com");
+
+    const reqIn = new Request("https://internal/api/account/invitations", {
+      headers: {
+        "x-forwarded-host": "business.in",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(resolveInviteBaseUrl(reqIn)).toBe("https://business.in");
+  });
+
+  it("ignores dummy crm.example.com in NEXT_PUBLIC_SITE_URL when active request is valid", () => {
+    const req = new Request("https://internal/api/account/invitations", {
+      headers: {
+        "x-forwarded-host": "wacrm-mu-wine.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+
+    const result = resolveInviteBaseUrl(req, {
+      explicitSiteUrl: "https://crm.example.com",
+    });
+
+    expect(result).toBe("https://wacrm-mu-wine.vercel.app");
+  });
+
+  it("resolves from Origin header if x-forwarded-host is missing", () => {
+    const req = new Request("https://internal/api/account/invitations", {
+      headers: {
+        origin: "https://mycustomdomain.com",
+      },
+    });
+
+    expect(resolveInviteBaseUrl(req)).toBe("https://mycustomdomain.com");
+  });
+
+  it("resolves from Host header if proxy headers are missing (bare/localhost)", () => {
+    const req = new Request("http://localhost:3000/api/account/invitations", {
+      headers: {
+        host: "localhost:3000",
+      },
+    });
+
+    expect(resolveInviteBaseUrl(req)).toBe("http://localhost:3000");
+  });
+
+  it("uses explicit site URL when valid and no request headers match", () => {
+    const req = new Request("http://unknown/api/account/invitations");
+
+    const result = resolveInviteBaseUrl(req, {
+      explicitSiteUrl: "https://canonical-crm.com",
+    });
+
+    expect(result).toBe("https://canonical-crm.com");
+  });
+
+  it("ignores dummy explicit site URL and falls back safely", () => {
+    const req = new Request("http://unknown/api/account/invitations");
+
+    const result = resolveInviteBaseUrl(req, {
+      explicitSiteUrl: "https://crm.example.com",
+      vercelUrl: "wacrm-mu-wine.vercel.app",
+    });
+
+    expect(result).toBe("https://wacrm-mu-wine.vercel.app");
+  });
+
+  it("respects allowedHosts whitelist", () => {
+    const req = new Request("https://internal/api/account/invitations", {
+      headers: {
+        "x-forwarded-host": "attacker.site",
+        "x-forwarded-proto": "https",
+      },
+    });
+
+    const result = resolveInviteBaseUrl(req, {
+      allowedHosts: ["mycrm.com", "business.in"],
+    });
+
+    expect(result).toBe("https://wacrm.tech");
+  });
+});
+
