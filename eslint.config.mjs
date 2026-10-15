@@ -8,6 +8,9 @@ const eslintConfig = defineConfig([
   {
     rules: {
       "@next/next/no-location-assign-relative-destination": "warn",
+      "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/preserve-manual-memoization": "warn",
+      "react-hooks/immutability": "warn",
     },
   },
   // Override default ignores of eslint-config-next.

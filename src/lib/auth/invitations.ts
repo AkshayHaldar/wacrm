@@ -99,3 +99,123 @@ export function clampExpiryDays(expiresInDays: number | undefined): number {
   }
   return Math.min(Math.floor(expiresInDays), MAX_INVITE_EXPIRY_DAYS);
 }
+
+/**
+ * Check if a hostname or domain is a placeholder/dummy domain
+ * (e.g. crm.example.com, example.com, your-crm.example.com, .invalid, .test).
+ */
+export function isPlaceholderHost(host: string): boolean {
+  const clean = host.toLowerCase().split(":")[0].trim();
+  return (
+    clean === "example.com" ||
+    clean.endsWith(".example.com") ||
+    clean === "example" ||
+    clean.endsWith(".example") ||
+    clean.endsWith(".invalid") ||
+    clean.endsWith(".test") ||
+    clean === "your-crm.example.com"
+  );
+}
+
+/**
+ * Check if a URL string contains a dummy/placeholder hostname.
+ */
+export function isPlaceholderUrl(urlStr: string): boolean {
+  try {
+    const url = new URL(
+      urlStr.startsWith("http://") || urlStr.startsWith("https://")
+        ? urlStr
+        : `https://${urlStr}`,
+    );
+    return isPlaceholderHost(url.hostname);
+  } catch {
+    return true;
+  }
+}
+
+export interface ResolveBaseUrlOptions {
+  allowedHosts?: readonly string[] | null;
+  explicitSiteUrl?: string | null;
+  vercelUrl?: string | null;
+}
+
+/**
+ * Robustly resolve the base URL for invitations.
+ *
+ * Dynamically resolves to whatever domain the user is currently accessing
+ * (whether Vercel .vercel.app, custom .com, .in, preview deploys, or localhost),
+ * while guarding against dummy placeholder domains like crm.example.com.
+ *
+ * Resolution order:
+ * 1. X-Forwarded-Host (+ X-Forwarded-Proto) from reverse proxy (Vercel, Cloudflare, etc.).
+ * 2. Origin header (always sent by modern browsers on POST requests).
+ * 3. Host header + request protocol (bare deployments or localhost).
+ * 4. Explicit `NEXT_PUBLIC_SITE_URL` (only if set and NOT a dummy placeholder).
+ * 5. Vercel deployment URL (VERCEL_PROJECT_PRODUCTION_URL or VERCEL_URL).
+ * 6. Fallback to https://wacrm.tech.
+ */
+export function resolveInviteBaseUrl(
+  request: Request,
+  options?: ResolveBaseUrlOptions,
+): string {
+  const allowList = options?.allowedHosts;
+
+  const isAllowed = (hostname: string): boolean => {
+    if (!allowList || allowList.length === 0) return true;
+    return allowList.includes(hostname.toLowerCase());
+  };
+
+  // 1. Check reverse proxy forwarded host (Vercel, Hostinger, Cloudflare, nginx)
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+
+  if (
+    forwardedHost &&
+    !isPlaceholderHost(forwardedHost) &&
+    isAllowed(forwardedHost)
+  ) {
+    return `${forwardedProto || "https"}://${forwardedHost}`;
+  }
+
+  // 2. Check Origin header sent by browser
+  const origin = request.headers.get("origin")?.trim();
+  if (origin && !isPlaceholderUrl(origin)) {
+    try {
+      const originUrl = new URL(origin);
+      if (isAllowed(originUrl.hostname)) {
+        return origin.replace(/\/+$/, "");
+      }
+    } catch {
+      // ignore parse error
+    }
+  }
+
+  // 3. Check Host header (bare deploys, local development)
+  const host = request.headers.get("host")?.trim();
+  if (host && !isPlaceholderHost(host) && isAllowed(host)) {
+    const reqProto = new URL(request.url).protocol.replace(":", "");
+    return `${reqProto}://${host}`;
+  }
+
+  // 4. Explicit site URL (only if set and not a placeholder)
+  const explicit = options?.explicitSiteUrl?.trim();
+  if (explicit && !isPlaceholderUrl(explicit)) {
+    return explicit.replace(/\/+$/, "");
+  }
+
+  // 5. Vercel deployment URL fallback
+  const vercel = options?.vercelUrl?.trim();
+  if (vercel && !isPlaceholderHost(vercel)) {
+    return `https://${vercel.replace(/\/+$/, "")}`;
+  }
+
+  // Fallback
+  return "https://wacrm.tech";
+}
+

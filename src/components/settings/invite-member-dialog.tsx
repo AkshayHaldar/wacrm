@@ -126,8 +126,30 @@ export function InviteMemberDialog({
         expiresInDays: number;
       };
 
+      // Safeguard: Ensure the displayed invite URL matches the current browser domain
+      // if the server returned a placeholder domain (e.g. crm.example.com or wacrm.tech)
+      let resolvedUrl = data.url;
+      if (typeof window !== 'undefined' && resolvedUrl) {
+        try {
+          const parsed = new URL(resolvedUrl);
+          const host = parsed.hostname.toLowerCase();
+          if (
+            host === 'example.com' ||
+            host.endsWith('.example.com') ||
+            host === 'wacrm.tech' ||
+            host.endsWith('.example') ||
+            host.endsWith('.invalid') ||
+            host.endsWith('.test')
+          ) {
+            resolvedUrl = `${window.location.origin}${parsed.pathname}${parsed.search}`;
+          }
+        } catch {
+          // If parsing fails, preserve original url
+        }
+      }
+
       setResult({
-        url: data.url,
+        url: resolvedUrl,
         role,
         expiresInDays: data.expiresInDays,
         // Snapshot the account name into the result so the wa.me
