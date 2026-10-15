@@ -3,6 +3,7 @@ import {
   isRecipientNotAllowedError,
   isValidE164,
   normalizePhone,
+  normalizeToInternationalPhone,
   parseInternationalPhone,
   phoneVariants,
   phonesMatch,
@@ -215,3 +216,60 @@ describe("isRecipientNotAllowedError", () => {
     expect(isRecipientNotAllowedError("")).toBe(false);
   });
 });
+
+describe("normalizeToInternationalPhone", () => {
+  it("preserves already-international numbers starting with +", () => {
+    expect(normalizeToInternationalPhone("+919876543210")).toBe("+919876543210");
+    expect(normalizeToInternationalPhone("+1 (415) 555-1212")).toBe("+14155551212");
+    expect(normalizeToInternationalPhone("+44 7911 123456")).toBe("+447911123456");
+  });
+
+  it("handles numbers with 00 international prefix", () => {
+    expect(normalizeToInternationalPhone("00919876543210")).toBe("+919876543210");
+    expect(normalizeToInternationalPhone("0014155551212")).toBe("+14155551212");
+  });
+
+  it("formats 10-digit national numbers when defaultCountryCode is provided", () => {
+    // India (+91)
+    expect(normalizeToInternationalPhone("9876543210", "91")).toBe("+919876543210");
+    // US (+1)
+    expect(normalizeToInternationalPhone("4155551212", "1")).toBe("+14155551212");
+    // Tolerates leading + in defaultCountryCode parameter
+    expect(normalizeToInternationalPhone("9876543210", "+91")).toBe("+919876543210");
+  });
+
+  it("formats numbers that already include country code digits but lack +", () => {
+    // 12-digit Indian number without +
+    expect(normalizeToInternationalPhone("919876543210", "91")).toBe("+919876543210");
+    // 11-digit US number without +
+    expect(normalizeToInternationalPhone("14155551212", "1")).toBe("+14155551212");
+    // 12-digit UK number without +
+    expect(normalizeToInternationalPhone("447911123456", "44")).toBe("+447911123456");
+  });
+
+  it("strips domestic trunk 0 when defaultCountryCode is provided", () => {
+    // 09876543210 (India with trunk 0) -> +919876543210
+    expect(normalizeToInternationalPhone("09876543210", "91")).toBe("+919876543210");
+    // 07911123456 (UK with trunk 0) -> +447911123456
+    expect(normalizeToInternationalPhone("07911123456", "44")).toBe("+447911123456");
+  });
+
+  it("handles Excel scientific notation strings", () => {
+    expect(normalizeToInternationalPhone("9.1987654321E+11", "91")).toBe("+919876543210");
+  });
+
+  it("rejects numbers without + when no defaultCountryCode is provided (strict mode)", () => {
+    expect(normalizeToInternationalPhone("9876543210")).toBeNull();
+    expect(normalizeToInternationalPhone("919876543210")).toBeNull();
+    expect(normalizeToInternationalPhone("4155551212")).toBeNull();
+  });
+
+  it("rejects invalid, empty, or too-short strings", () => {
+    expect(normalizeToInternationalPhone("")).toBeNull();
+    expect(normalizeToInternationalPhone(null)).toBeNull();
+    expect(normalizeToInternationalPhone(undefined)).toBeNull();
+    expect(normalizeToInternationalPhone("12345", "91")).toBeNull();
+    expect(normalizeToInternationalPhone("invalid_phone", "91")).toBeNull();
+  });
+});
+

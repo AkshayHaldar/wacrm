@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   normalizePhone,
+  normalizeToInternationalPhone,
   parseInternationalPhone,
   phonesMatch,
 } from "@/lib/whatsapp/phone-utils";
@@ -92,27 +93,72 @@ export function isUniqueViolation(error: unknown): boolean {
  * be stored and later delivered to the wrong country — so those rows
  * are reported as invalid here, before anything is written.
  */
-export function dedupeByPhone<T extends { phone: string }>(
+export interface ContactRowDetail {
+  phone: string;
+  name?: string;
+  reason: string;
+}
+
+export function dedupeByPhone<T extends { phone: string; name?: string }>(
   rows: T[],
-): { unique: T[]; duplicates: number; invalid: number } {
+  defaultCountryCode?: string,
+): {
+  unique: T[];
+  duplicates: number;
+  invalid: number;
+  duplicateDetails: ContactRowDetail[];
+  invalidDetails: ContactRowDetail[];
+} {
   const seen = new Set<string>();
   const unique: T[] = [];
+  const duplicateDetails: ContactRowDetail[] = [];
+  const invalidDetails: ContactRowDetail[] = [];
   let duplicates = 0;
   let invalid = 0;
 
   for (const row of rows) {
-    const key = parseInternationalPhone(row.phone);
-    if (!key) {
+    const raw = row.phone ?? '';
+    const normalizedPhone = defaultCountryCode
+      ? normalizeToInternationalPhone(raw, defaultCountryCode)
+      : (raw.trim().startsWith('+') ? normalizeToInternationalPhone(raw) : null);
+
+    const key = normalizedPhone
+      ? parseInternationalPhone(normalizedPhone)
+      : parseInternationalPhone(raw);
+
+    if (!key || !normalizedPhone) {
       invalid++;
+      let reason = 'Invalid phone number';
+      const cleanDigits = raw.replace(/\D/g, '');
+      if (!raw.trim()) {
+        reason = 'Empty phone cell';
+      } else if (cleanDigits.length < 8) {
+        reason = `Too short (${cleanDigits.length} digits, min 8 required)`;
+      } else if (!raw.trim().startsWith('+') && !defaultCountryCode) {
+        reason = "Missing '+' and country code";
+      }
+      invalidDetails.push({
+        phone: raw || '(empty)',
+        name: row.name,
+        reason,
+      });
       continue;
     }
     if (seen.has(key)) {
       duplicates++;
+      duplicateDetails.push({
+        phone: normalizedPhone,
+        name: row.name,
+        reason: 'Duplicate entry in CSV',
+      });
       continue;
     }
     seen.add(key);
-    unique.push(row);
+    unique.push({
+      ...row,
+      phone: normalizedPhone,
+    });
   }
 
-  return { unique, duplicates, invalid };
+  return { unique, duplicates, invalid, duplicateDetails, invalidDetails };
 }

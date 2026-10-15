@@ -68,7 +68,7 @@ describe('parseBroadcastCsv', () => {
       ok: true,
       duplicates: 1,
       invalid: 0,
-      contacts: [{ phone: '+1 (555) 123-0000', name: 'Ada' }],
+      contacts: [{ phone: '+15551230000', name: 'Ada' }],
     });
   });
 
@@ -131,6 +131,22 @@ describe('parseBroadcastCsv', () => {
       contacts: [
         { phone: '+15551230000', name: 'Ada' },
         { phone: '+15559990000', name: 'Grace' },
+      ],
+    });
+  });
+
+  it('formats national numbers when defaultCountryCode is provided', () => {
+    const result = parseBroadcastCsv(
+      'phone,name\n9876543210,Rahul\n+14155551212,Ada',
+      '91'
+    );
+    expect(result).toEqual({
+      ok: true,
+      duplicates: 0,
+      invalid: 0,
+      contacts: [
+        { phone: '+919876543210', name: 'Rahul' },
+        { phone: '+14155551212', name: 'Ada' },
       ],
     });
   });

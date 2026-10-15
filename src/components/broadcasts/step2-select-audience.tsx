@@ -174,7 +174,13 @@ export function Step2SelectAudience({
     const selected = e.target.files?.[0];
     if (!selected) return;
 
-    const result = parseBroadcastCsv(await selected.text());
+    let defaultCountry: string | undefined = undefined;
+    try {
+      const saved = localStorage.getItem('wacrm_default_country_code');
+      if (saved && saved !== 'none') defaultCountry = saved;
+    } catch {}
+
+    const result = parseBroadcastCsv(await selected.text(), defaultCountry);
 
     if (!result.ok) {
       toast.error(
