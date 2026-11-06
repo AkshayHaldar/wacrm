@@ -140,6 +140,25 @@ export interface ContactTag {
   tag_id: string;
 }
 
+export interface ContactList {
+  id: string;
+  account_id: string;
+  user_id?: string | null;
+  name: string;
+  description?: string | null;
+  created_at: string;
+  updated_at: string;
+  contact_count?: number;
+}
+
+export interface ContactListMember {
+  id: string;
+  account_id: string;
+  contact_list_id: string;
+  contact_id: string;
+  created_at: string;
+}
+
 export interface CustomField {
   id: string;
   user_id: string;

@@ -1,5 +1,5 @@
 {
-  "LoginPage": {
+    "LoginPage": {
     "titleAccept": "Sign in to accept",
     "titleWelcome": "Welcome back",
     "descAccept": "Sign in and we'll take you to the invitation.",
@@ -400,7 +400,31 @@
       "toastBulkDeleted": "{count} contacts deleted",
       "filterByTag": "Filter by {name}",
       "removeTagFilter": "Remove {name} filter",
-      "selectContact": "Select {name}"
+      "selectContact": "Select {name}",
+      "allContactsTab": "All Contacts",
+      "listsTab": "Lists",
+      "listFilterLabel": "List",
+      "allListsOption": "All Contacts",
+      "manageListsBtn": "Manage Lists",
+      "activeListBanner": "List: {name}",
+      "listContactsCount": "{count} contacts",
+      "renameListBtn": "Rename",
+      "deleteListBtn": "Delete List",
+      "deleteListModalTitle": "Delete List",
+      "deleteListModalDesc": "Are you sure you want to delete the list \"{name}\"? Contacts in this list will stay in your CRM unless you also delete them.",
+      "deleteListOnly": "Delete list only (keep contacts)",
+      "deleteListAndContacts": "Delete list AND all contacts in this list",
+      "toastListDeleted": "List deleted successfully",
+      "toastListDeleteFailed": "Failed to delete list",
+      "renameListModalTitle": "Rename List",
+      "renameListInputLabel": "New List Name",
+      "saveListNameBtn": "Save",
+      "toastListRenamed": "List renamed to \"{name}\"",
+      "toastListRenameFailed": "Failed to rename list",
+      "createListBtn": "New List",
+      "createListModalTitle": "Create Contact List",
+      "createListModalDesc": "Create an empty list to organize your contacts.",
+      "toastListCreated": "List created successfully"
     },
     "form": {
       "addTitle": "Add Contact",
@@ -575,7 +599,17 @@
       "toastError": "Import failed",
       "notAuthenticated": "Not authenticated",
       "notLinkedToAccount": "Your profile is not linked to an account.",
-      "toastTagsSkippedMore": " (+{count} more)"
+      "toastTagsSkippedMore": " (+{count} more)",
+      "listSectionTitle": "Contact List",
+      "listSectionDesc": "Save imported contacts into a separate list for easy filtering and broadcast targeting",
+      "listModeCreate": "Create new list",
+      "listModeExisting": "Add to existing list",
+      "listModeNone": "Don't create a list",
+      "listNameLabel": "List Name",
+      "listNamePlaceholder": "e.g. November Leads, Event Attendees",
+      "selectListPlaceholder": "Select an existing list...",
+      "noListsFound": "No existing lists",
+      "toastListCreated": "Saved to list \"{name}\""
     },
     "customFields": {
       "title": "Custom fields",
