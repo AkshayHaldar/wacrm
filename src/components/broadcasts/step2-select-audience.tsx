@@ -6,6 +6,14 @@ import { countAudience } from '@/lib/broadcast-audience';
 import { parseBroadcastCsv } from '@/lib/broadcast-csv';
 import { CustomField, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { POPULAR_COUNTRY_CODES } from '@/lib/whatsapp/phone-utils';
 import { toast } from 'sonner';
 import {
   Users,
@@ -17,6 +25,7 @@ import {
   ArrowRight,
   ArrowLeft,
   X,
+  Globe,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -99,12 +108,25 @@ export function Step2SelectAudience({
   // themselves live on `audience.csvContacts` (owned by the wizard) so
   // they survive stepping forward and back.
   const [pickedCsvName, setPickedCsvName] = useState<string | null>(null);
+  const [defaultCountryCode, setDefaultCountryCode] = useState<string>('91');
+  const cachedCsvTextRef = useRef<string | null>(null);
+  const [csvStats, setCsvStats] = useState<{
+    duplicates: number;
+    invalid: number;
+  } | null>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   const csvCount = audience.csvContacts?.length ?? 0;
   // Only meaningful while the rows it produced are still in play —
   // picking another audience type wipes `csvContacts`.
   const csvFileName = csvCount > 0 ? pickedCsvName : null;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('wacrm_default_country_code');
+      if (saved) setDefaultCountryCode(saved);
+    } catch {}
+  }, []);
 
   // Tags are used both by the primary "Filter by Tags" audience type
   // AND by the exclude-list below — so always load once on mount.
@@ -170,43 +192,75 @@ export function Step2SelectAudience({
     fetchEstimatedCount();
   }, [fetchEstimatedCount]);
 
+  const processCsv = useCallback(
+    (text: string, countryCode: string, fileName?: string) => {
+      const cc = countryCode && countryCode !== 'none' ? countryCode : undefined;
+      const result = parseBroadcastCsv(text, cc);
+
+      if (!result.ok) {
+        if (result.error === 'missing_phone_column') {
+          toast.error(t('selectAudience.errorCsvMissingPhone'));
+        } else {
+          toast.error(t('selectAudience.errorNoValidRows'));
+        }
+        setPickedCsvName(null);
+        setCsvStats(null);
+        cachedCsvTextRef.current = null;
+        onUpdate({ ...audience, csvContacts: undefined });
+        return;
+      }
+
+      setCsvStats({
+        duplicates: result.duplicates,
+        invalid: result.invalid,
+      });
+
+      if (result.invalid > 0) {
+        toast.warning(
+          t('selectAudience.csvInvalidPhones', { count: result.invalid })
+        );
+      }
+
+      if (fileName) {
+        setPickedCsvName(fileName);
+      }
+      onUpdate({ ...audience, csvContacts: result.contacts });
+    },
+    [audience, onUpdate, t]
+  );
+
+  function handleCountryChange(code: string) {
+    setDefaultCountryCode(code);
+    try {
+      localStorage.setItem('wacrm_default_country_code', code);
+    } catch {}
+
+    if (cachedCsvTextRef.current) {
+      processCsv(cachedCsvTextRef.current, code, pickedCsvName ?? undefined);
+    }
+  }
+
   async function handleCsvChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = e.target.files?.[0];
     if (!selected) return;
 
-    let defaultCountry: string | undefined = undefined;
     try {
-      const saved = localStorage.getItem('wacrm_default_country_code');
-      if (saved && saved !== 'none') defaultCountry = saved;
-    } catch {}
-
-    const result = parseBroadcastCsv(await selected.text(), defaultCountry);
-
-    if (!result.ok) {
-      toast.error(
-        result.error === 'missing_phone_column'
-          ? t('selectAudience.errorCsvMissingPhone')
-          : t('selectAudience.errorCsvParse'),
-      );
-      // Clear the input so re-picking the same corrected file still
-      // fires `change` (the browser suppresses it for an identical value).
+      const text = await selected.text();
+      cachedCsvTextRef.current = text;
+      processCsv(text, defaultCountryCode, selected.name);
+    } catch {
+      toast.error(t('selectAudience.errorCsvParse'));
+    } finally {
       e.target.value = '';
-      setPickedCsvName(null);
-      onUpdate({ ...audience, csvContacts: undefined });
-      return;
     }
+  }
 
-    // Rows without a leading `+` and country code were refused (issue
-    // #586). Say so, or a spreadsheet export that stripped the `+` looks
-    // like a mysteriously smaller audience.
-    if (result.invalid > 0) {
-      toast.warning(
-        t('selectAudience.csvInvalidPhones', { count: result.invalid }),
-      );
-    }
-
-    setPickedCsvName(selected.name);
-    onUpdate({ ...audience, csvContacts: result.contacts });
+  function clearCsv() {
+    cachedCsvTextRef.current = null;
+    setPickedCsvName(null);
+    setCsvStats(null);
+    if (csvInputRef.current) csvInputRef.current.value = '';
+    onUpdate({ ...audience, csvContacts: undefined });
   }
 
   function toggleTag(tagId: string) {
@@ -398,27 +452,99 @@ export function Step2SelectAudience({
             </p>
           </div>
 
-          <button
-            type="button"
+          {/* Country code selection */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-background/50 p-3">
+            <div className="flex items-center gap-2">
+              <div className="bg-primary/10 flex size-7 items-center justify-center rounded-lg">
+                <Globe className="size-3.5 text-primary shrink-0" />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xs font-medium text-popover-foreground">
+                  {t('selectAudience.defaultCountryLabel')}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {t('selectAudience.defaultCountryDesc')}
+                </span>
+              </div>
+            </div>
+            <div className="w-full sm:w-60">
+              <Select
+                value={defaultCountryCode}
+                onValueChange={(val) => {
+                  if (val) handleCountryChange(val as string);
+                }}
+              >
+                <SelectTrigger className="w-full bg-muted border-border text-foreground h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="max-h-60 border-border bg-popover z-50">
+                  <SelectItem value="none">
+                    {t('selectAudience.strictCountryMode')}
+                  </SelectItem>
+                  {POPULAR_COUNTRY_CODES.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.flag} {c.name} (+{c.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div
             onClick={() => csvInputRef.current?.click()}
-            className="group flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6 text-center transition-colors hover:border-primary/40 hover:bg-muted/70"
+            className="group flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6 text-center transition-colors hover:border-primary/40 hover:bg-muted/70"
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground group-hover:text-foreground">
               {csvFileName ? (
-                <FileText className="h-5 w-5" />
+                <FileText className="h-5 w-5 text-primary" />
               ) : (
                 <Upload className="h-5 w-5" />
               )}
             </div>
-            <p className="text-sm text-foreground">
+            <p className="text-sm font-medium text-foreground">
               {csvFileName ?? t('selectAudience.uploadCsv')}
             </p>
-            {csvCount > 0 && (
-              <p className="text-xs text-primary">
-                {t('selectAudience.csvContactsFound', { count: csvCount })}
+            {csvCount > 0 ? (
+              <div className="space-y-0.5">
+                <p className="text-xs font-medium text-primary">
+                  {t('selectAudience.csvContactsFound', { count: csvCount })}
+                </p>
+                {csvStats && (csvStats.duplicates > 0 || csvStats.invalid > 0) && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {[
+                      csvStats.duplicates > 0
+                        ? t('selectAudience.duplicatesRemoved', { count: csvStats.duplicates })
+                        : null,
+                      csvStats.invalid > 0
+                        ? t('selectAudience.invalidSkipped', { count: csvStats.invalid })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t('selectAudience.clickToUpload')}
               </p>
             )}
-          </button>
+          </div>
+
+          {csvFileName && (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearCsv}
+                className="h-7 text-xs text-muted-foreground hover:text-destructive flex items-center gap-1"
+              >
+                <X className="h-3.5 w-3.5" />
+                {t('selectAudience.removeFile')}
+              </Button>
+            </div>
+          )}
 
           <input
             ref={csvInputRef}

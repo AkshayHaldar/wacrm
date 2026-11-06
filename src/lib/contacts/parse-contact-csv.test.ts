@@ -88,4 +88,29 @@ describe('parseContactCsv', () => {
       ],
     });
   });
+
+  it('strips UTF-8 BOM and recognizes varied phone headers and semicolons', () => {
+    const bomCsv = `\uFEFFPhone Number;Full Name;Email Address
++919876543210;Rahul;rahul@example.com
+9876543211;Priya;priya@example.com`;
+
+    const result = parseContactCsv(bomCsv);
+    expect(result.hasPhoneColumn).toBe(true);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0]).toEqual({
+      phone: '+919876543210',
+      name: 'Rahul',
+      email: 'rahul@example.com',
+      company: undefined,
+      tagNames: [],
+    });
+  });
+
+  it('handles tab delimited CSV and mobile header', () => {
+    const tabCsv = `Mobile\tName\n9876543210\tJohn`;
+    const result = parseContactCsv(tabCsv);
+    expect(result.hasPhoneColumn).toBe(true);
+    expect(result.rows[0].phone).toBe('9876543210');
+    expect(result.rows[0].name).toBe('John');
+  });
 });

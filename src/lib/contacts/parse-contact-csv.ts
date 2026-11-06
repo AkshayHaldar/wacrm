@@ -47,7 +47,8 @@ export interface ParseContactCsvResult {
 }
 
 export function parseContactCsv(text: string): ParseContactCsvResult {
-  const lines = text.trim().split(/\r?\n/);
+  const cleanedText = text.replace(/^\uFEFF/, '').trim();
+  const lines = cleanedText.split(/\r?\n/);
   if (lines.length < 2) {
     return {
       rows: [],
@@ -57,11 +58,47 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     };
   }
 
-  const headers = lines[0]
-    .split(',')
-    .map((h) => h.trim().toLowerCase().replace(/["']/g, ''));
+  // Detect delimiter: comma, semicolon, tab
+  const firstLine = lines[0];
+  const countChar = (str: string, char: string) => str.split(char).length - 1;
+  const commaCount = countChar(firstLine, ',');
+  const semiCount = countChar(firstLine, ';');
+  const tabCount = countChar(firstLine, '\t');
 
-  const phoneIdx = headers.indexOf('phone');
+  let delimiter = ',';
+  if (semiCount > commaCount && semiCount > tabCount) {
+    delimiter = ';';
+  } else if (tabCount > commaCount && tabCount > semiCount) {
+    delimiter = '\t';
+  }
+
+  const headers = parseCsvLine(firstLine, delimiter).map((h) =>
+    h.replace(/^\uFEFF/, '').trim().toLowerCase().replace(/["']/g, '')
+  );
+
+  const PHONE_HEADERS = [
+    'phone',
+    'phone number',
+    'phone_number',
+    'phonenumber',
+    'mobile',
+    'mobile number',
+    'mobile_number',
+    'mobilenumber',
+    'contact',
+    'contact number',
+    'contact_number',
+    'telephone',
+    'tel',
+    'whatsapp',
+    'whatsapp number',
+    'whatsapp_number',
+    'cell',
+    'numero',
+    'telefono',
+  ];
+
+  const phoneIdx = headers.findIndex((h) => PHONE_HEADERS.includes(h));
   if (phoneIdx === -1) {
     return {
       rows: [],
@@ -71,10 +108,39 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     };
   }
 
-  const nameIdx = headers.indexOf('name');
-  const emailIdx = headers.indexOf('email');
-  const companyIdx = headers.indexOf('company');
-  const tagsIdx = headers.indexOf('tags');
+  const NAME_HEADERS = [
+    'name',
+    'full name',
+    'fullname',
+    'full_name',
+    'contact name',
+    'contact_name',
+    'first name',
+    'firstname',
+    'nombre',
+  ];
+  const nameIdx = headers.findIndex((h) => NAME_HEADERS.includes(h));
+
+  const EMAIL_HEADERS = [
+    'email',
+    'email address',
+    'email_address',
+    'e-mail',
+    'correo',
+  ];
+  const emailIdx = headers.findIndex((h) => EMAIL_HEADERS.includes(h));
+
+  const COMPANY_HEADERS = [
+    'company',
+    'organization',
+    'organisation',
+    'business',
+    'empresa',
+  ];
+  const companyIdx = headers.findIndex((h) => COMPANY_HEADERS.includes(h));
+
+  const TAG_HEADERS = ['tags', 'tag', 'labels', 'label', 'etiquetas'];
+  const tagsIdx = headers.findIndex((h) => TAG_HEADERS.includes(h));
 
   const rows: ParsedContactRow[] = [];
 
@@ -82,13 +148,7 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     const line = lines[i].trim();
     if (!line) continue;
 
-    const values = parseCsvLine(line);
-    // A row with no usable phone is pushed through rather than dropped
-    // here — dedupeByPhone (shared with the webhook/manual-form paths)
-    // already treats an empty normalized key as invalid, and counting
-    // it there means the import result can tell the user "N contacts
-    // had no phone" instead of the row just vanishing with the total
-    // row count silently short of what's actually in the file.
+    const values = parseCsvLine(line, delimiter);
     const phone = values[phoneIdx]?.replace(/["']/g, '').trim() ?? '';
 
     rows.push({
@@ -118,16 +178,22 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
   };
 }
 
-/** Simple CSV line parse (handles quoted fields). */
-function parseCsvLine(line: string): string[] {
+/** Simple CSV line parse (handles quoted fields and custom delimiter). */
+function parseCsvLine(line: string, delimiter = ','): string[] {
   const values: string[] = [];
   let current = '';
   let inQuotes = false;
 
-  for (const char of line) {
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
     if (char === '"') {
-      inQuotes = !inQuotes;
-    } else if (char === ',' && !inQuotes) {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === delimiter && !inQuotes) {
       values.push(current.trim());
       current = '';
     } else {
