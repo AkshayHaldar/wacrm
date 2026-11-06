@@ -221,6 +221,18 @@ export function TemplatePicker({
     try {
       const { publicUrl } = await uploadAccountMedia("chat-media", file);
       setHeaderMediaUrl(publicUrl);
+      if (selected?.id) {
+        const supabase = createClient();
+        await supabase
+          .from("message_templates")
+          .update({ header_media_url: publicUrl })
+          .eq("id", selected.id);
+        setTemplates((prev) =>
+          prev.map((tpl) =>
+            tpl.id === selected.id ? { ...tpl, header_media_url: publicUrl } : tpl,
+          ),
+        );
+      }
       toast.success(t("uploadSuccess"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("uploadFailed"));
@@ -234,7 +246,16 @@ export function TemplatePicker({
     if (!selected) return;
     const values: TemplateSendValues = { body: params };
     if (headerText.trim()) values.headerText = headerText.trim();
-    if (headerMediaUrl.trim()) values.headerMediaUrl = headerMediaUrl.trim();
+    if (headerMediaUrl.trim()) {
+      values.headerMediaUrl = headerMediaUrl.trim();
+      if (!selected.header_media_url) {
+        const supabase = createClient();
+        void supabase
+          .from("message_templates")
+          .update({ header_media_url: headerMediaUrl.trim() })
+          .eq("id", selected.id);
+      }
+    }
     if (Object.keys(buttonParams).length > 0) {
       values.buttonParams = Object.fromEntries(
         Object.entries(buttonParams).map(([k, v]) => [Number(k), v.trim()]),
@@ -266,8 +287,8 @@ export function TemplatePicker({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="border-border bg-popover sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="border-border bg-popover sm:max-w-lg max-h-[88vh] flex flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2 text-popover-foreground">
             <LayoutTemplate className="h-4 w-4 text-primary" />
             {selected ? selected.name : t("sendTemplate")}
@@ -280,7 +301,7 @@ export function TemplatePicker({
         </DialogHeader>
 
         {!selected ? (
-          <div className="max-h-[60vh] space-y-2 overflow-y-auto">
+          <div className="flex-1 min-h-0 space-y-2 overflow-y-auto max-h-[60vh] pr-1">
             {loading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
@@ -334,7 +355,7 @@ export function TemplatePicker({
             )}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="flex-1 min-h-0 space-y-3 overflow-y-auto max-h-[60vh] pr-1">
             <div className="rounded-md border border-border bg-background/50 p-3">
               <p className="mb-1 text-xs text-muted-foreground">{t("preview")}</p>
               <p className="whitespace-pre-wrap text-sm text-popover-foreground">
@@ -462,7 +483,7 @@ export function TemplatePicker({
           </div>
         )}
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="gap-2 pt-3 border-t border-border mt-3 shrink-0">
           {selected ? (
             <>
               <Button
