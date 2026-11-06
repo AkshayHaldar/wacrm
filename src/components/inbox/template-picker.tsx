@@ -18,15 +18,30 @@ import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
   ChevronRight,
+  FileText,
+  Image as ImageIcon,
   LayoutTemplate,
   Loader2,
+  Upload,
+  Video,
 } from "lucide-react";
 import { extractVariableIndices } from "@/lib/whatsapp/template-validators";
+import {
+  isMediaHeaderKind,
+  MEDIA_HEADER_SPECS,
+  type MediaHeaderKind,
+} from "@/lib/whatsapp/media-header-types";
+import {
+  MEDIA_MAX_BYTES_BY_KIND,
+  uploadAccountMedia,
+} from "@/lib/storage/upload-media";
+import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
 export interface TemplateSendValues {
   body: string[];
   headerText?: string;
+  headerMediaUrl?: string;
   buttonParams?: Record<number, string>;
 }
 
@@ -34,6 +49,15 @@ interface TemplatePickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelect: (template: MessageTemplate, values: TemplateSendValues) => void;
+}
+
+export function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function renderBodyPreview(body: string, params: string[]): string {
@@ -52,26 +76,30 @@ interface UrlButtonSlot {
 
 /**
  * Templates may need values for: body variables, a text-header
- * variable, and per-URL-button suffixes. Collect them all so the
- * send-message path doesn't 400 on missing parameters.
+ * variable, media header URL/upload, and per-URL-button suffixes.
+ * Collect them all so the send-message path doesn't 400 on missing parameters.
  */
-function collectVariableSlots(template: MessageTemplate): {
+export function collectVariableSlots(template: MessageTemplate): {
   bodyVars: number[];
   headerVarCount: number;
   urlButtonSlots: UrlButtonSlot[];
+  mediaHeaderType: MediaHeaderKind | null;
 } {
   const bodyVars = extractVariableIndices(template.body_text);
   const headerVarCount =
     template.header_type === "text" && template.header_content
       ? extractVariableIndices(template.header_content).length
       : 0;
+  const mediaHeaderType = isMediaHeaderKind(template.header_type)
+    ? template.header_type
+    : null;
   const urlButtonSlots: UrlButtonSlot[] = [];
   (template.buttons ?? []).forEach((b, i) => {
     if (b.type === "URL" && extractVariableIndices(b.url).length > 0) {
       urlButtonSlots.push({ index: i, text: b.text, url: b.url });
     }
   });
-  return { bodyVars, headerVarCount, urlButtonSlots };
+  return { bodyVars, headerVarCount, urlButtonSlots, mediaHeaderType };
 }
 
 export function TemplatePicker({
@@ -86,6 +114,8 @@ export function TemplatePicker({
   const [selected, setSelected] = useState<MessageTemplate | null>(null);
   const [params, setParams] = useState<string[]>([]);
   const [headerText, setHeaderText] = useState<string>("");
+  const [headerMediaUrl, setHeaderMediaUrl] = useState<string>("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [buttonParams, setButtonParams] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -136,6 +166,8 @@ export function TemplatePicker({
     setSelected(null);
     setParams([]);
     setHeaderText("");
+    setHeaderMediaUrl("");
+    setUploadingMedia(false);
     setButtonParams({});
   }
 
@@ -149,7 +181,8 @@ export function TemplatePicker({
     const noInputsNeeded =
       slots.bodyVars.length === 0 &&
       slots.headerVarCount === 0 &&
-      slots.urlButtonSlots.length === 0;
+      slots.urlButtonSlots.length === 0 &&
+      !slots.mediaHeaderType;
     if (noInputsNeeded) {
       onSelect(template, { body: [] });
       handleOpenChange(false);
@@ -158,13 +191,50 @@ export function TemplatePicker({
     setSelected(template);
     setParams(new Array(slots.bodyVars.length).fill(""));
     setHeaderText("");
+    setHeaderMediaUrl(template.header_media_url || "");
+    setUploadingMedia(false);
     setButtonParams({});
+  }
+
+  async function handleMediaFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !slots?.mediaHeaderType) return;
+
+    const kind = slots.mediaHeaderType;
+    const spec = MEDIA_HEADER_SPECS[kind];
+    if (!spec.mimeTypes.includes(file.type)) {
+      toast.error(t("mediaTypeNotSupported", { type: kind }));
+      return;
+    }
+
+    const maxBytes = MEDIA_MAX_BYTES_BY_KIND[kind];
+    if (file.size > maxBytes) {
+      toast.error(
+        t("mediaFileTooLarge", {
+          max: Math.round(maxBytes / 1024 / 1024),
+        }),
+      );
+      return;
+    }
+
+    setUploadingMedia(true);
+    try {
+      const { publicUrl } = await uploadAccountMedia("chat-media", file);
+      setHeaderMediaUrl(publicUrl);
+      toast.success(t("uploadSuccess"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("uploadFailed"));
+    } finally {
+      setUploadingMedia(false);
+      e.target.value = "";
+    }
   }
 
   function confirm() {
     if (!selected) return;
     const values: TemplateSendValues = { body: params };
     if (headerText.trim()) values.headerText = headerText.trim();
+    if (headerMediaUrl.trim()) values.headerMediaUrl = headerMediaUrl.trim();
     if (Object.keys(buttonParams).length > 0) {
       values.buttonParams = Object.fromEntries(
         Object.entries(buttonParams).map(([k, v]) => [Number(k), v.trim()]),
@@ -178,9 +248,16 @@ export function TemplatePicker({
     () => (selected ? collectVariableSlots(selected) : null),
     [selected],
   );
+
+  const isMediaHeaderValid =
+    !slots?.mediaHeaderType ||
+    (headerMediaUrl.trim().length > 0 && isValidHttpUrl(headerMediaUrl.trim()));
+
   const canConfirm =
     !!selected &&
     !!slots &&
+    !uploadingMedia &&
+    isMediaHeaderValid &&
     slots.bodyVars.every((_, i) => (params[i] ?? "").trim().length > 0) &&
     (slots.headerVarCount === 0 || headerText.trim().length > 0) &&
     slots.urlButtonSlots.every(
@@ -232,6 +309,14 @@ export function TemplatePicker({
                         <Badge className="border border-primary/30 bg-primary/20 text-[10px] text-primary">
                           {t.category}
                         </Badge>
+                        {t.header_type && t.header_type !== "text" && (
+                          <Badge
+                            variant="outline"
+                            className="border-border text-[10px] uppercase text-muted-foreground"
+                          >
+                            {t.header_type}
+                          </Badge>
+                        )}
                         {t.language && (
                           <span className="text-[10px] uppercase text-muted-foreground">
                             {t.language}
@@ -261,6 +346,70 @@ export function TemplatePicker({
                 </p>
               )}
             </div>
+            {slots?.mediaHeaderType && (
+              <div className="space-y-2 rounded-md border border-border bg-background/50 p-3">
+                <div className="flex items-center justify-between">
+                  <Label className="flex items-center gap-1.5 text-xs font-medium text-popover-foreground capitalize">
+                    {slots.mediaHeaderType === "image" && (
+                      <ImageIcon className="h-3.5 w-3.5 text-primary" />
+                    )}
+                    {slots.mediaHeaderType === "video" && (
+                      <Video className="h-3.5 w-3.5 text-primary" />
+                    )}
+                    {slots.mediaHeaderType === "document" && (
+                      <FileText className="h-3.5 w-3.5 text-primary" />
+                    )}
+                    {t("headerMediaLabel", { type: slots.mediaHeaderType })}
+                  </Label>
+                  <label className="cursor-pointer inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    {uploadingMedia ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        {t("uploading")}
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3 w-3" />
+                        {t("uploadMedia")}
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      className="hidden"
+                      disabled={uploadingMedia}
+                      accept={
+                        MEDIA_HEADER_SPECS[slots.mediaHeaderType].mimeTypes.join(",")
+                      }
+                      onChange={handleMediaFileUpload}
+                    />
+                  </label>
+                </div>
+                <Input
+                  type="url"
+                  value={headerMediaUrl}
+                  onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                  placeholder={t("mediaUrlPlaceholder", { type: slots.mediaHeaderType })}
+                  className="border-border bg-muted text-foreground placeholder:text-muted-foreground"
+                />
+                {headerMediaUrl.trim().length > 0 &&
+                  !isValidHttpUrl(headerMediaUrl.trim()) && (
+                    <p className="text-[11px] text-destructive">
+                      {t("invalidMediaUrl")}
+                    </p>
+                  )}
+                {slots.mediaHeaderType === "image" &&
+                  isValidHttpUrl(headerMediaUrl.trim()) && (
+                    <div className="mt-2 overflow-hidden rounded-md border border-border">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={headerMediaUrl.trim()}
+                        alt="Header preview"
+                        className="max-h-36 w-full object-contain bg-background"
+                      />
+                    </div>
+                  )}
+              </div>
+            )}
             {slots && slots.headerVarCount > 0 && (
               <div className="space-y-1">
                 <Label className="text-xs text-popover-foreground">

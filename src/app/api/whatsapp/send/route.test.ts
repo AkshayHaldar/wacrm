@@ -246,6 +246,25 @@ describe('POST /api/whatsapp/send — contact_id template path', () => {
     expect(messageInserts[0]).toMatchObject({ conversation_id: 'conv-existing' })
   })
 
+  it('forwards headerMediaUrl in template_message_params to sendTemplateMessage', async () => {
+    await postContactTemplate({
+      template_message_params: {
+        body: ['Acme'],
+        headerMediaUrl: 'https://example.com/promo.jpg',
+      },
+    })
+
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(1)
+    const args = (sendTemplateMessage.mock.calls[0] as unknown[])[0] as Record<
+      string,
+      unknown
+    >
+    expect(args.messageParams).toEqual({
+      body: ['Acme'],
+      headerMediaUrl: 'https://example.com/promo.jpg',
+    })
+  })
+
   it('404s when the contact is not in the caller account', async () => {
     contactRow = null
 
