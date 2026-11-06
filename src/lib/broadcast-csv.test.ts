@@ -150,4 +150,18 @@ describe('parseBroadcastCsv', () => {
       ],
     });
   });
+
+  it('handles UTF-8 BOM, alternate Phone Number header, and semicolon delimiter', () => {
+    const csv = '\uFEFFPhone Number;Full Name\n9876543210;River View\n9876543211;Garden View';
+    const result = parseBroadcastCsv(csv, '91');
+    expect(result).toEqual({
+      ok: true,
+      duplicates: 0,
+      invalid: 0,
+      contacts: [
+        { phone: '+919876543210', name: 'River View' },
+        { phone: '+919876543211', name: 'Garden View' },
+      ],
+    });
+  });
 });
