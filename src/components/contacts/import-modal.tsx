@@ -32,6 +32,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
@@ -52,6 +53,8 @@ import {
   Sparkles,
   FlaskConical,
   Trash2,
+  FolderPlus,
+  ListFilter,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -159,6 +162,13 @@ export function ImportModal({
   const [isTestMode, setIsTestMode] = useState(false);
   const [deletingMatching, setDeletingMatching] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+
+  // Contact list segmentation
+  const [existingLists, setExistingLists] = useState<{ id: string; name: string }[]>([]);
+  const [listMode, setListMode] = useState<'new' | 'existing' | 'none'>('new');
+  const [newListName, setNewListName] = useState('');
+  const [selectedExistingListId, setSelectedExistingListId] = useState('');
+
   const [result, setResult] = useState<{
     imported: number;
     skipped: number;
@@ -169,7 +179,27 @@ export function ImportModal({
     failedDetails: { phone: string; name?: string; reason: string }[];
     tagsAssigned: number;
     isTestMode?: boolean;
+    listName?: string;
+    listMembersCount?: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (!open || !accountId) return;
+    async function loadLists() {
+      const { data } = await supabase
+        .from('contact_lists')
+        .select('id, name')
+        .eq('account_id', accountId)
+        .order('name');
+      if (data) {
+        setExistingLists(data);
+        if (data.length > 0 && !selectedExistingListId) {
+          setSelectedExistingListId(data[0].id);
+        }
+      }
+    }
+    loadLists();
+  }, [open, accountId, supabase, selectedExistingListId]);
 
   useEffect(() => {
     try {
@@ -198,6 +228,9 @@ export function ImportModal({
     setResult(null);
     setIsTestMode(false);
     setDeleteConfirmOpen(false);
+    setListMode('new');
+    setNewListName('');
+    setSelectedExistingListId('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
@@ -257,6 +290,10 @@ export function ImportModal({
 
     setFile(selected);
     setResult(null);
+
+    const rawName = selected.name.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim();
+    setNewListName(rawName || 'Imported Contacts');
+    setListMode('new');
 
     const text = await selected.text();
     const {
@@ -394,6 +431,28 @@ export function ImportModal({
         }));
       }
 
+      // Collect IDs of contacts to assign to list
+      const existingPhoneKeysInFile = unique
+        .filter((row) => existing.has(normalizeKey(row.phone)))
+        .map((row) => normalizeKey(row.phone));
+
+      const existingContactIds: string[] = [];
+      if (existingPhoneKeysInFile.length > 0) {
+        const chunkSize = 100;
+        for (let i = 0; i < existingPhoneKeysInFile.length; i += chunkSize) {
+          const chunk = existingPhoneKeysInFile.slice(i, i + chunkSize);
+          const { data: found } = await supabase
+            .from('contacts')
+            .select('id')
+            .eq('account_id', accountId)
+            .in('phone_normalized', chunk);
+          if (found) {
+            existingContactIds.push(...found.map((c) => c.id));
+          }
+        }
+      }
+
+      const insertedContactIds: string[] = [];
       const tagAssignments: ContactTagAssignment[] = [];
 
       // 4) Batch insert the genuinely-new rows in chunks of 50. The DB
@@ -431,6 +490,7 @@ export function ImportModal({
 
             if (!singleErr && singleData) {
               imported++;
+              insertedContactIds.push(singleData.id);
               if (source.tagNames.length > 0) {
                 tagAssignments.push({
                   contactId: singleData.id,
@@ -446,10 +506,6 @@ export function ImportModal({
               });
             } else {
               failed++;
-              // Keep the actual DB error instead of discarding it —
-              // "N contacts failed" with no reason attached left no
-              // way to tell an RLS/constraint failure from a fluke,
-              // let alone which contact it was.
               console.error(
                 '[contacts import] insert failed for',
                 row.phone,
@@ -467,9 +523,9 @@ export function ImportModal({
         } else {
           const inserted = data ?? [];
           imported += inserted.length;
-          // inserted[j] ↔ chunk[j] only holds because a single INSERT
-          // preserves RETURNING order. If this path is ever split into
-          // parallel inserts, zip by phone or returned id instead.
+          for (const item of inserted) {
+            if (item?.id) insertedContactIds.push(item.id);
+          }
           for (let j = 0; j < inserted.length; j++) {
             const source = chunk[j];
             if (!source || source.tagNames.length === 0) continue;
@@ -494,6 +550,59 @@ export function ImportModal({
         toast.warning(t('toastTagsWarning'));
       }
 
+      // 6) Create or assign to Contact List
+      let targetListId: string | null = null;
+      let finalListName = '';
+
+      if (listMode === 'new' && newListName.trim()) {
+        const { data: createdList, error: listErr } = await supabase
+          .from('contact_lists')
+          .insert({
+            account_id: accountId,
+            user_id: user.id,
+            name: newListName.trim(),
+            description: `Imported from ${file?.name ?? 'CSV'} on ${new Date().toLocaleDateString()}`,
+          })
+          .select('id, name')
+          .single();
+
+        if (listErr) {
+          console.error('[contacts import] create list failed', listErr);
+          toast.error('Failed to create contact list in database. Please run migration 047 in Supabase SQL editor.');
+        } else if (createdList) {
+          targetListId = createdList.id;
+          finalListName = createdList.name;
+        }
+      } else if (listMode === 'existing' && selectedExistingListId) {
+        targetListId = selectedExistingListId;
+        const match = existingLists.find((l) => l.id === selectedExistingListId);
+        finalListName = match?.name || 'Existing List';
+      }
+
+      const allListContactIds = Array.from(
+        new Set([...insertedContactIds, ...existingContactIds])
+      );
+
+      if (targetListId && allListContactIds.length > 0) {
+        const memberRows = allListContactIds.map((cid) => ({
+          account_id: accountId,
+          contact_list_id: targetListId,
+          contact_id: cid,
+        }));
+        const memberChunkSize = 100;
+        for (let m = 0; m < memberRows.length; m += memberChunkSize) {
+          const { error: memberErr } = await supabase
+            .from('contact_list_members')
+            .upsert(memberRows.slice(m, m + memberChunkSize), {
+              onConflict: 'contact_list_id,contact_id',
+              ignoreDuplicates: true,
+            });
+          if (memberErr) {
+            console.error('[contacts import] list member insert failed', memberErr);
+          }
+        }
+      }
+
       setResult({
         imported,
         skipped,
@@ -503,7 +612,13 @@ export function ImportModal({
         failed,
         failedDetails,
         tagsAssigned,
+        listName: finalListName || undefined,
+        listMembersCount: targetListId ? allListContactIds.length : undefined,
       });
+
+      if (finalListName) {
+        toast.success(t('toastListCreated', { name: finalListName }));
+      }
       if (imported > 0) {
         toast.success(t('toastImported', { count: imported }));
         onImported();
@@ -593,12 +708,12 @@ export function ImportModal({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden border-border/80 bg-popover p-0 text-popover-foreground sm:max-w-2xl">
-        <div className="shrink-0 space-y-4 border-b border-border/80 px-6 pt-6 pb-5">
+        <div className="shrink-0 border-b border-border/80 px-6 pt-5 pb-4">
           <DialogHeader className="gap-1.5">
             <DialogTitle className="text-lg text-popover-foreground">
               {t('title')}
             </DialogTitle>
-            <DialogDescription className="leading-relaxed text-muted-foreground"
+            <DialogDescription className="leading-relaxed text-muted-foreground text-xs"
               dangerouslySetInnerHTML={{
                 __html: t.markup('desc', {
                   phoneCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
@@ -610,6 +725,9 @@ export function ImportModal({
               }}
             />
           </DialogHeader>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 space-y-4">
 
           <div
             role="button"
@@ -666,6 +784,107 @@ export function ImportModal({
 
           {file && parsedRows.length > 0 && !result && (
             <div className="space-y-2.5 pt-1">
+              {/* Contact List destination */}
+              <div className="space-y-2.5 rounded-xl border border-border/80 bg-background/50 p-3">
+                <div className="flex items-center gap-2">
+                  <div className="bg-primary/10 flex size-7 items-center justify-center rounded-lg">
+                    <FolderPlus className="size-3.5 text-primary shrink-0" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-popover-foreground">
+                      {t('listSectionTitle')}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t('listSectionDesc')}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setListMode('new')}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-all text-left',
+                      listMode === 'new'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border/80 bg-card/60 text-muted-foreground hover:bg-muted'
+                    )}
+                  >
+                    <FolderPlus className="size-3.5 shrink-0" />
+                    <span>{t('listModeCreate')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setListMode('existing')}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-all text-left',
+                      listMode === 'existing'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border/80 bg-card/60 text-muted-foreground hover:bg-muted'
+                    )}
+                  >
+                    <ListFilter className="size-3.5 shrink-0" />
+                    <span>{t('listModeExisting')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setListMode('none')}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-all text-left',
+                      listMode === 'none'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border/80 bg-card/60 text-muted-foreground hover:bg-muted'
+                    )}
+                  >
+                    <XCircle className="size-3.5 shrink-0" />
+                    <span>{t('listModeNone')}</span>
+                  </button>
+                </div>
+
+                {listMode === 'new' && (
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      {t('listNameLabel')}
+                    </label>
+                    <Input
+                      value={newListName}
+                      onChange={(e) => setNewListName(e.target.value)}
+                      placeholder={t('listNamePlaceholder')}
+                      className="h-8 text-xs bg-muted border-border text-foreground"
+                    />
+                  </div>
+                )}
+
+                {listMode === 'existing' && (
+                  <div className="space-y-1 pt-1">
+                    {existingLists.length === 0 ? (
+                      <p className="text-xs text-muted-foreground italic py-1">
+                        {t('noListsFound')}
+                      </p>
+                    ) : (
+                      <Select
+                        value={selectedExistingListId}
+                        onValueChange={(val) => {
+                          if (val) setSelectedExistingListId(val as string);
+                        }}
+                      >
+                        <SelectTrigger className="w-full bg-muted border-border text-foreground h-8 text-xs">
+                          <SelectValue placeholder={t('selectListPlaceholder')} />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60 border-border bg-popover z-50">
+                          {existingLists.map((l) => (
+                            <SelectItem key={l.id} value={l.id}>
+                              {l.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-background/50 p-3">
                 <div className="flex items-center gap-2">
                   <div className="bg-primary/10 flex size-7 items-center justify-center rounded-lg">
@@ -767,9 +986,7 @@ export function ImportModal({
               </div>
             </div>
           )}
-        </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {preview.length > 0 && !result && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -896,6 +1113,17 @@ export function ImportModal({
                 )}
               </div>
               <div className="mt-3 flex flex-wrap gap-3">
+                {result.listName && (
+                  <div className="flex items-center gap-1.5 text-sm text-primary font-medium bg-primary/10 border border-primary/20 rounded-md px-2.5 py-1">
+                    <FolderPlus className="size-4 shrink-0 text-primary" />
+                    <span>{t('toastListCreated', { name: result.listName })}</span>
+                    {result.listMembersCount !== undefined && (
+                      <span className="text-xs text-muted-foreground ml-1">
+                        ({result.listMembersCount} contacts)
+                      </span>
+                    )}
+                  </div>
+                )}
                 {result.imported > 0 && (
                   <div className="text-primary flex items-center gap-1.5 text-sm">
                     <CheckCircle className="size-4 shrink-0" />

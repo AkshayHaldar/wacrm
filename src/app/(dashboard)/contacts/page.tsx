@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/hooks/use-auth';
 import { toast } from 'sonner';
-import type { Contact, Tag, ContactTag } from '@/types';
+import type { Contact, Tag, ContactTag, ContactList } from '@/types';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -49,6 +51,9 @@ import {
   SlidersHorizontal,
   Filter,
   X,
+  Folder,
+  FolderPlus,
+  ListFilter,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
@@ -68,6 +73,7 @@ export default function ContactsPage() {
   const t = useTranslations('Contacts.page');
   const tGate = useTranslations('GatedButton');
   const supabase = createClient();
+  const { accountId } = useAuth();
   const canEdit = useCan('send-messages');
   const canEditSettings = useCan('edit-settings');
 
@@ -78,6 +84,27 @@ export default function ContactsPage() {
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+
+  // Contact Lists
+  const [contactLists, setContactLists] = useState<ContactList[]>([]);
+  const [selectedListId, setSelectedListId] = useState<string | null>(null);
+  const [listCounts, setListCounts] = useState<Record<string, number>>({});
+  const [loadingLists, setLoadingLists] = useState(false);
+
+  // List management modals
+  const [createListOpen, setCreateListOpen] = useState(false);
+  const [newListNameInput, setNewListNameInput] = useState('');
+  const [creatingList, setCreatingList] = useState(false);
+
+  const [renameListOpen, setRenameListOpen] = useState(false);
+  const [listToRename, setListToRename] = useState<ContactList | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renamingList, setRenamingList] = useState(false);
+
+  const [deleteListOpen, setDeleteListOpen] = useState(false);
+  const [listToDelete, setListToDelete] = useState<ContactList | null>(null);
+  const [deleteAlsoContacts, setDeleteAlsoContacts] = useState(false);
+  const [deletingList, setDeletingList] = useState(false);
 
   // Modals
   const [formOpen, setFormOpen] = useState(false);
@@ -119,6 +146,33 @@ export default function ContactsPage() {
     }
   }, [supabase]);
 
+  const fetchLists = useCallback(async () => {
+    if (!accountId) return;
+    setLoadingLists(true);
+    const { data: lists, error } = await supabase
+      .from('contact_lists')
+      .select('*')
+      .eq('account_id', accountId)
+      .order('created_at', { ascending: false });
+
+    if (!error && lists) {
+      setContactLists(lists);
+      const { data: memberRows } = await supabase
+        .from('contact_list_members')
+        .select('contact_list_id')
+        .eq('account_id', accountId);
+
+      if (memberRows) {
+        const counts: Record<string, number> = {};
+        for (const m of memberRows) {
+          counts[m.contact_list_id] = (counts[m.contact_list_id] || 0) + 1;
+        }
+        setListCounts(counts);
+      }
+    }
+    setLoadingLists(false);
+  }, [supabase, accountId]);
+
   const fetchContacts = useCallback(async () => {
     const seq = ++fetchSeq.current;
     setLoading(true);
@@ -134,7 +188,53 @@ export default function ContactsPage() {
     let contactRows: Contact[];
     let count: number;
 
-    if (selectedTagIds.length > 0) {
+    if (selectedListId) {
+      const { data, error } = await supabase.rpc('filter_contacts_by_list', {
+        p_list_id: selectedListId,
+        p_search: term || null,
+        p_limit: PAGE_SIZE,
+        p_offset: from,
+      });
+
+      if (!error) {
+        if (seq !== fetchSeq.current) return;
+        const rows = (data ?? []) as { contact: Contact; total_count: number }[];
+        contactRows = rows.map((r) => r.contact);
+        count = rows.length > 0 ? Number(rows[0].total_count) : 0;
+      } else {
+        const { data: members } = await supabase
+          .from('contact_list_members')
+          .select('contact_id')
+          .eq('contact_list_id', selectedListId);
+
+        const memberIds = (members ?? []).map((m) => m.contact_id);
+        if (memberIds.length === 0) {
+          contactRows = [];
+          count = 0;
+        } else {
+          let q = supabase
+            .from('contacts')
+            .select('*', { count: 'exact' })
+            .in('id', memberIds)
+            .order('created_at', { ascending: false })
+            .range(from, to);
+
+          if (term) {
+            const like = `%${term}%`;
+            q = q.or(`name.ilike.${like},phone.ilike.${like},email.ilike.${like}`);
+          }
+          const { data: fallbackData, count: fallbackCount, error: fbErr } = await q;
+          if (seq !== fetchSeq.current) return;
+          if (fbErr) {
+            toast.error(t('toastFailedLoad'));
+            setLoading(false);
+            return;
+          }
+          contactRows = fallbackData ?? [];
+          count = fallbackCount ?? 0;
+        }
+      }
+    } else if (selectedTagIds.length > 0) {
       // Tag filter active — resolve it server-side (join + distinct +
       // windowed total count + pagination) so a tag covering many
       // contacts can't silently truncate the result or overflow an IN
@@ -208,7 +308,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap, t]);
+  }, [supabase, page, search, selectedTagIds, selectedListId, tagsMap, t]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -217,12 +317,115 @@ export default function ContactsPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchTags();
-  }, [fetchTags]);
+    fetchLists();
+  }, [fetchTags, fetchLists]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchContacts();
   }, [fetchContacts]);
+
+  async function handleCreateList() {
+    if (!newListNameInput.trim() || !accountId) return;
+    setCreatingList(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const { data, error } = await supabase
+        .from('contact_lists')
+        .insert({
+          account_id: accountId,
+          user_id: session?.user?.id,
+          name: newListNameInput.trim(),
+        })
+        .select('*')
+        .single();
+
+      if (error) throw error;
+      toast.success(t('toastListCreated'));
+      setCreateListOpen(false);
+      setNewListNameInput('');
+      fetchLists();
+      if (data) {
+        setSelectedListId(data.id);
+        setPage(0);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to create list';
+      toast.error(msg);
+    } finally {
+      setCreatingList(false);
+    }
+  }
+
+  async function handleRenameList() {
+    if (!listToRename || !renameValue.trim()) return;
+    setRenamingList(true);
+    try {
+      const { error } = await supabase
+        .from('contact_lists')
+        .update({
+          name: renameValue.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', listToRename.id);
+
+      if (error) throw error;
+      toast.success(t('toastListRenamed', { name: renameValue.trim() }));
+      setRenameListOpen(false);
+      fetchLists();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : t('toastListRenameFailed');
+      toast.error(msg);
+    } finally {
+      setRenamingList(false);
+    }
+  }
+
+  async function handleDeleteList() {
+    if (!listToDelete) return;
+    setDeletingList(true);
+    try {
+      if (deleteAlsoContacts) {
+        const { data: members } = await supabase
+          .from('contact_list_members')
+          .select('contact_id')
+          .eq('contact_list_id', listToDelete.id);
+        const contactIds = (members ?? []).map((m) => m.contact_id);
+        if (contactIds.length > 0) {
+          const chunkSize = 100;
+          for (let i = 0; i < contactIds.length; i += chunkSize) {
+            await supabase
+              .from('contacts')
+              .delete()
+              .in('id', contactIds.slice(i, i + chunkSize));
+          }
+        }
+      }
+
+      const { error } = await supabase
+        .from('contact_lists')
+        .delete()
+        .eq('id', listToDelete.id);
+
+      if (error) throw error;
+
+      toast.success(t('toastListDeleted'));
+      setDeleteListOpen(false);
+      if (selectedListId === listToDelete.id) {
+        setSelectedListId(null);
+        setPage(0);
+      }
+      fetchLists();
+      fetchContacts();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : t('toastListDeleteFailed');
+      toast.error(msg);
+    } finally {
+      setDeletingList(false);
+    }
+  }
 
   function openAddForm() {
     setEditContact(null);
@@ -382,6 +585,167 @@ export default function ContactsPage() {
           </GatedButton>
         </div>
       </div>
+
+      {/* Contact Lists Navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 pb-3">
+        <Button
+          variant={selectedListId === null ? 'default' : 'ghost'}
+          size="sm"
+          onClick={() => {
+            setSelectedListId(null);
+            setPage(0);
+          }}
+          className={cn(
+            'h-8 text-xs font-medium',
+            selectedListId === null
+              ? 'bg-primary text-primary-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <Users className="size-3.5 mr-1.5" />
+          {t('allContactsTab')}
+        </Button>
+
+        {contactLists.slice(0, 4).map((list) => {
+          const isSelected = selectedListId === list.id;
+          const count = listCounts[list.id] ?? 0;
+          return (
+            <Button
+              key={list.id}
+              variant={isSelected ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => {
+                setSelectedListId(list.id);
+                setPage(0);
+              }}
+              className={cn(
+                'h-8 text-xs font-medium max-w-[13rem] truncate border-border',
+                isSelected
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'text-muted-foreground hover:bg-muted'
+              )}
+            >
+              <Folder className="size-3.5 mr-1.5 shrink-0" />
+              <span className="truncate">{list.name}</span>
+              <span
+                className={cn(
+                  'ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                  isSelected
+                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                    : 'bg-muted text-muted-foreground'
+                )}
+              >
+                {count}
+              </span>
+            </Button>
+          );
+        })}
+
+        {contactLists.length > 4 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant={contactLists.slice(4).some((l) => l.id === selectedListId) ? 'default' : 'outline'}
+                  size="sm"
+                  className="h-8 text-xs border-border text-muted-foreground hover:bg-muted"
+                >
+                  <ListFilter className="size-3.5 mr-1" />
+                  {t('listsTab')} ({contactLists.length - 4}+)
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="start" className="w-56 max-h-64 overflow-y-auto">
+              {contactLists.slice(4).map((list) => {
+                const count = listCounts[list.id] ?? 0;
+                return (
+                  <DropdownMenuItem
+                    key={list.id}
+                    onClick={() => {
+                      setSelectedListId(list.id);
+                      setPage(0);
+                    }}
+                    className="flex items-center justify-between text-xs"
+                  >
+                    <span className="truncate mr-2">{list.name}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {count}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setCreateListOpen(true)}
+          className="h-8 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <Plus className="size-3.5 mr-1" />
+          {t('createListBtn')}
+        </Button>
+      </div>
+
+      {/* Active List Detail Banner */}
+      {(() => {
+        const activeList = contactLists.find((l) => l.id === selectedListId);
+        if (!activeList) return null;
+        return (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
+                <Folder className="size-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {activeList.name}
+                  </h2>
+                  <span className="rounded-full bg-primary/15 text-primary border border-primary/20 px-2 py-0.5 text-[11px] font-medium">
+                    {t('listContactsCount', { count: totalCount })}
+                  </span>
+                </div>
+                {activeList.description && (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {activeList.description}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-end sm:self-auto">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setListToRename(activeList);
+                  setRenameValue(activeList.name);
+                  setRenameListOpen(true);
+                }}
+                className="h-7 text-xs border-border text-muted-foreground hover:bg-muted"
+              >
+                <Pencil className="size-3 mr-1" />
+                {t('renameListBtn')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setListToDelete(activeList);
+                  setDeleteAlsoContacts(false);
+                  setDeleteListOpen(true);
+                }}
+                className="h-7 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 border-border"
+              >
+                <Trash2 className="size-3 mr-1" />
+                {t('deleteListBtn')}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Search + tag filter */}
       <div className="space-y-2">
@@ -758,7 +1122,10 @@ export default function ContactsPage() {
       <ImportModal
         open={importOpen}
         onOpenChange={setImportOpen}
-        onImported={fetchContacts}
+        onImported={() => {
+          fetchLists();
+          fetchContacts();
+        }}
       />
 
       {/* Custom Fields Manager (admin+) */}
@@ -768,6 +1135,138 @@ export default function ContactsPage() {
           onOpenChange={setCustomFieldsOpen}
         />
       )}
+
+      {/* Create List Dialog */}
+      <Dialog open={createListOpen} onOpenChange={setCreateListOpen}>
+        <DialogContent className="bg-popover border-border text-popover-foreground sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-popover-foreground">
+              <FolderPlus className="size-4 text-primary" />
+              {t('createListModalTitle')}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t('createListModalDesc')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Input
+              value={newListNameInput}
+              onChange={(e) => setNewListNameInput(e.target.value)}
+              placeholder="e.g. VIP Clients, Prospects"
+              className="bg-card border-border"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleCreateList();
+              }}
+            />
+          </div>
+          <DialogFooter className="bg-popover border-border">
+            <Button
+              variant="outline"
+              onClick={() => setCreateListOpen(false)}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              onClick={handleCreateList}
+              disabled={creatingList || !newListNameInput.trim()}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              {creatingList && <Loader2 className="size-4 animate-spin mr-1.5" />}
+              {t('createListBtn')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename List Dialog */}
+      <Dialog open={renameListOpen} onOpenChange={setRenameListOpen}>
+        <DialogContent className="bg-popover border-border text-popover-foreground sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-popover-foreground">{t('renameListModalTitle')}</DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t('renameListInputLabel')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Input
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              className="bg-card border-border"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRenameList();
+              }}
+            />
+          </div>
+          <DialogFooter className="bg-popover border-border">
+            <Button
+              variant="outline"
+              onClick={() => setRenameListOpen(false)}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              onClick={handleRenameList}
+              disabled={renamingList || !renameValue.trim()}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              {renamingList && <Loader2 className="size-4 animate-spin mr-1.5" />}
+              {t('saveListNameBtn')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete List Dialog */}
+      <Dialog open={deleteListOpen} onOpenChange={setDeleteListOpen}>
+        <DialogContent className="bg-popover border-border text-popover-foreground sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="size-4" />
+              {t('deleteListModalTitle')}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground pt-1">
+              {t('deleteListModalDesc', { name: listToDelete?.name || '' })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <label className="flex items-start gap-2.5 rounded-lg border border-border p-3 cursor-pointer hover:bg-muted/40">
+              <Checkbox
+                checked={deleteAlsoContacts}
+                onCheckedChange={(c) => setDeleteAlsoContacts(!!c)}
+                className="mt-0.5"
+              />
+              <div className="flex flex-col">
+                <span className="text-xs font-medium text-foreground">
+                  {t('deleteListAndContacts')}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {t('deleteListOnly')}
+                </span>
+              </div>
+            </label>
+          </div>
+          <DialogFooter className="bg-popover border-border gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteListOpen(false)}
+              disabled={deletingList}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteList}
+              disabled={deletingList}
+            >
+              {deletingList && <Loader2 className="size-4 animate-spin mr-1.5" />}
+              {t('deleteListBtn')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation */}
       <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
