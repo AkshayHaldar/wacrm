@@ -892,6 +892,7 @@
         "csvFormatDesc": "Deve conter uma coluna 'phone' (formato E.164). A coluna 'name' é opcional.",
         "csvContactsFound": "{count} contato(s) válido(s) encontrado(s) no CSV.",
         "csvInvalidPhones": "{count} linha(s) ignorada(s): os números de telefone devem começar com + e o código do país (ex.: +5511999990000).",
+        "csvInvalidNumbers": "{count} linha(s) ignorada(s) (número de telefone inválido ou incompleto).",
         "defaultCountryLabel": "Código de país padrão",
         "defaultCountryDesc": "Aplicado a números que não têm '+' ou código de país",
         "strictCountryMode": "Estrito (Exigir '+' no CSV)",

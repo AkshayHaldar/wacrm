@@ -216,9 +216,15 @@ export function Step2SelectAudience({
       });
 
       if (result.invalid > 0) {
-        toast.warning(
-          t('selectAudience.csvInvalidPhones', { count: result.invalid })
-        );
+        if (countryCode && countryCode !== 'none') {
+          toast.warning(
+            t('selectAudience.csvInvalidNumbers', { count: result.invalid })
+          );
+        } else {
+          toast.warning(
+            t('selectAudience.csvInvalidPhones', { count: result.invalid })
+          );
+        }
       }
 
       if (fileName) {
@@ -458,11 +464,11 @@ export function Step2SelectAudience({
               <div className="bg-primary/10 flex size-7 items-center justify-center rounded-lg">
                 <Globe className="size-3.5 text-primary shrink-0" />
               </div>
-              <div className="flex flex-col">
-                <span className="text-xs font-medium text-popover-foreground">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-medium text-popover-foreground leading-normal">
                   {t('selectAudience.defaultCountryLabel')}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground leading-normal">
                   {t('selectAudience.defaultCountryDesc')}
                 </span>
               </div>

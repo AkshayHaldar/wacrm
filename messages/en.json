@@ -1,5 +1,5 @@
 {
-    "LoginPage": {
+  "LoginPage": {
     "titleAccept": "Sign in to accept",
     "titleWelcome": "Welcome back",
     "descAccept": "Sign in and we'll take you to the invitation.",
@@ -892,6 +892,7 @@
         "csvFormatDesc": "Must contain a 'phone' column (E.164 format). 'name' column is optional.",
         "csvContactsFound": "{count} valid contact(s) found in CSV.",
         "csvInvalidPhones": "{count} row(s) skipped: phone numbers must start with + and a country code (e.g. +14155550123).",
+        "csvInvalidNumbers": "{count} row(s) skipped (invalid or incomplete phone number).",
         "defaultCountryLabel": "Default Country Code",
         "defaultCountryDesc": "Applied to numbers missing a '+' or country code",
         "strictCountryMode": "Strict (Require '+' in CSV)",
