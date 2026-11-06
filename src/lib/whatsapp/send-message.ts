@@ -452,6 +452,27 @@ export async function sendMessageToConversation(
       .eq('id', contact.id);
   }
 
+  // When a template with a media header is sent with a caller-supplied
+  // media URL, remember it on the template row so future sends (and
+  // subsequent modal openings) already have the default asset attached.
+  if (
+    templateRow &&
+    !templateRow.header_media_url &&
+    typeof templateMessageParams === 'object' &&
+    templateMessageParams !== null &&
+    'headerMediaUrl' in templateMessageParams
+  ) {
+    const fallbackUrl = (
+      templateMessageParams as { headerMediaUrl?: unknown }
+    ).headerMediaUrl;
+    if (typeof fallbackUrl === 'string' && fallbackUrl.trim().length > 0) {
+      await db
+        .from('message_templates')
+        .update({ header_media_url: fallbackUrl.trim() })
+        .eq('id', templateRow.id);
+    }
+  }
+
   // Persist the sent message. Field names MUST match the messages
   // schema (see 001_initial_schema.sql).
   // Interactive messages persist the body as content_text (so the
