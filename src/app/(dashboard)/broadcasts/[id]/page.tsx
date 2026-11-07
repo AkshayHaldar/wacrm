@@ -40,7 +40,10 @@ import {
   getBroadcastStatus,
   getRecipientStatus,
 } from '@/lib/broadcast-status';
+import { fetchAllPages } from '@/lib/supabase/paged-query';
 import { useTranslations } from 'next-intl';
+
+const DELIVERY_LOCK_STALE_MS = 30 * 60 * 1000;
 
 interface StatCardProps {
   label: string;
@@ -178,13 +181,15 @@ export default function BroadcastDetailPage() {
       if (bcError) throw bcError;
       setBroadcast(bc);
 
-      const { data: recs, error: recsError } = await supabase
-        .from('broadcast_recipients')
-        .select('*, contact:contacts(*)')
-        .eq('broadcast_id', broadcastId)
-        .order('created_at', { ascending: false });
+      const recs = await fetchAllPages<BroadcastRecipient>((from, to) =>
+        supabase
+          .from('broadcast_recipients')
+          .select('*, contact:contacts(*)')
+          .eq('broadcast_id', broadcastId)
+          .order('created_at', { ascending: false })
+          .range(from, to),
+      );
 
-      if (recsError) throw recsError;
       setRecipients(recs ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('notFound'));
@@ -196,6 +201,18 @@ export default function BroadcastDetailPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Live polling while the campaign is sending so counts and status
+  // update in real-time without requiring manual page refreshes.
+  useEffect(() => {
+    if (broadcast?.status !== 'sending') return;
+
+    const intervalId = setInterval(() => {
+      fetchData();
+    }, 3000);
+
+    return () => clearInterval(intervalId);
+  }, [broadcast?.status, fetchData]);
 
   const filteredRecipients = useMemo(
     () =>
@@ -320,12 +337,22 @@ export default function BroadcastDetailPage() {
 
   const status = getBroadcastStatus(broadcast.status);
 
-  const pendingCount = recipients.filter((r) => r.status === 'pending').length;
-  const retryableCount = recipients.filter((r) => r.status === 'failed').length;
+  const isActivelyDelivering =
+    broadcast.status === 'sending' &&
+    Boolean(broadcast.delivery_locked_at) &&
+    new Date(broadcast.delivery_locked_at!).getTime() >
+      Date.now() - DELIVERY_LOCK_STALE_MS;
+
+  const pendingCount = Math.max(
+    0,
+    broadcast.total_recipients - broadcast.sent_count - broadcast.failed_count,
+  );
+  const retryableCount = broadcast.failed_count;
   // A campaign whose tab went away sits in 'sending' with recipients
-  // still pending and nothing left to move them. Name that state rather
+  // still pending and nothing actively moving them. Name that state rather
   // than leaving a permanently pulsing "sending" badge.
-  const isStalled = broadcast.status === 'sending' && pendingCount > 0;
+  const isStalled =
+    broadcast.status === 'sending' && pendingCount > 0 && !isActivelyDelivering;
 
   const funnelSteps: FunnelStep[] = [
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
@@ -410,9 +437,24 @@ export default function BroadcastDetailPage() {
         )}
       </div>
 
-      {/* Resume / retry (issue #472). Only rendered when there is
-          actually something outstanding. */}
-      {(pendingCount > 0 || retryableCount > 0) && (
+      {/* Active delivery notice or Resume / retry (issue #472) */}
+      {isActivelyDelivering ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+          <div className="text-sm">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              <p className="font-medium text-foreground">{t('deliveringTitle')}</p>
+            </div>
+            <p className="mt-0.5 text-muted-foreground">{t('deliveringHint')}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" disabled className="opacity-80">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {t('deliveringButton')}
+            </Button>
+          </div>
+        </div>
+      ) : (pendingCount > 0 || retryableCount > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
           <div className="text-sm">
             <p className="font-medium text-foreground">
@@ -457,7 +499,7 @@ export default function BroadcastDetailPage() {
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Stats — 6 cards: Total / Sent / Delivered / Read / Replied / Failed */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
