@@ -34,6 +34,7 @@ import {
   Trash2,
   PlayCircle,
   RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -221,6 +222,35 @@ export default function BroadcastDetailPage() {
         : recipients.filter((r) => r.status === statusFilter),
     [recipients, statusFilter],
   );
+
+  const errorStats = useMemo(() => {
+    let ecosystemLimits = 0;
+    let undeliverable = 0;
+    let other = 0;
+
+    for (const r of recipients) {
+      if (r.status === 'failed' && r.error_message) {
+        const msg = r.error_message.toLowerCase();
+        if (
+          msg.includes('131049') ||
+          msg.includes('ecosystem') ||
+          msg.includes('marketing message')
+        ) {
+          ecosystemLimits++;
+        } else if (msg.includes('131026') || msg.includes('undeliverable')) {
+          undeliverable++;
+        } else {
+          other++;
+        }
+      }
+    }
+    return {
+      ecosystemLimits,
+      undeliverable,
+      other,
+      totalFailed: ecosystemLimits + undeliverable + other,
+    };
+  }, [recipients]);
 
   function handleExport() {
     if (!broadcast) return;
@@ -548,6 +578,38 @@ export default function BroadcastDetailPage() {
       </div>
 
       <FunnelChart steps={funnelSteps} />
+
+      {/* Failure Analysis & Account Health Insights */}
+      {errorStats.totalFailed > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-2">
+          <div className="flex items-center gap-2 text-amber-400 font-medium text-sm">
+            <AlertTriangle className="h-4 w-4" />
+            <span>Failure Analysis & Account Health Insights</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs">
+            {errorStats.ecosystemLimits > 0 && (
+              <div className="rounded-lg border border-amber-500/20 bg-background/50 p-3">
+                <span className="font-semibold text-foreground">
+                  [131049] Meta Marketing Frequency Cap: {errorStats.ecosystemLimits} recipients
+                </span>
+                <p className="mt-1 text-muted-foreground">
+                  Meta restricted delivery to prevent user marketing fatigue. These contacts have received recent marketing templates across WhatsApp. Spread promotional broadcasts over time.
+                </p>
+              </div>
+            )}
+            {errorStats.undeliverable > 0 && (
+              <div className="rounded-lg border border-amber-500/20 bg-background/50 p-3">
+                <span className="font-semibold text-foreground">
+                  [131026] Message Undeliverable: {errorStats.undeliverable} recipients
+                </span>
+                <p className="mt-1 text-muted-foreground">
+                  These numbers are not registered on WhatsApp or have blocked messaging. Clean cold contacts to protect your Meta phone number quality score.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Recipients Table */}
       <div className="rounded-xl border border-border bg-card">
