@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   createBroadcast,
+  deliverBroadcast,
   finalizeBroadcastStatus,
   BroadcastError,
+  type BroadcastPlan,
 } from './broadcast-core';
 
 // Contact resolution and token decryption are exercised elsewhere — stub
@@ -13,6 +15,17 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
 }));
 vi.mock('@/lib/api/v1/contacts', () => ({
   findOrCreateContact: vi.fn(async () => ({ id: 'c1' })),
+}));
+vi.mock('@/lib/whatsapp/meta-api', () => ({
+  sendTemplateMessage: vi.fn(async ({ to }: { to: string }) => {
+    if (to.includes('fail-meta-limit')) {
+      throw new Error('[131049] healthy ecosystem engagement: marketing message limit');
+    }
+    if (to.includes('fail-invalid')) {
+      throw new Error('[131026] Message undeliverable');
+    }
+    return { messageId: `wamid.${to}` };
+  }),
 }));
 
 // These assertions all fire in the pure validation prologue, before
@@ -250,5 +263,94 @@ describe('finalizeBroadcastStatus', () => {
       'b-1',
     );
     expect(writes.update?.status).toBe('sent');
+  });
+});
+
+describe('deliverBroadcast concurrency and safety', () => {
+  function makeDeliveryDb() {
+    const updates: Record<string, unknown>[] = [];
+    const db = {
+      from(table: string) {
+        const query: Record<string, unknown> = {
+          select: () => query,
+          eq: () => query,
+          update: (data: Record<string, unknown>) => {
+            updates.push({ table, ...data });
+            return query;
+          },
+          then: (resolve: (r: { count: number; error: null }) => unknown) =>
+            resolve({ count: 0, error: null }),
+        };
+        return query;
+      },
+    } as unknown as SupabaseClient;
+
+    return { db, updates };
+  }
+
+  it('delivers recipients concurrently and stamps sent status', async () => {
+    const { db, updates } = makeDeliveryDb();
+    const plan: BroadcastPlan = {
+      broadcastId: 'bc-1',
+      templateName: 'promo',
+      templateLanguage: 'en',
+      phoneNumberId: 'pn-1',
+      accessToken: 'tok-1',
+      templateRow: null,
+      rejected: 0,
+      planned: [
+        { recipientRowId: 'r-1', phone: '+14155550001', params: [] },
+        { recipientRowId: 'r-2', phone: '+14155550002', params: [] },
+        { recipientRowId: 'r-3', phone: '+14155550003', params: [] },
+      ],
+    };
+
+    const result = await deliverBroadcast(db, plan, { concurrency: 3 });
+
+    expect(result.sentCount).toBe(3);
+    expect(result.failedCount).toBe(0);
+    expect(result.circuitBreakerTripped).toBe(false);
+
+    const recipientUpdates = updates.filter((u) => u.table === 'broadcast_recipients');
+    expect(recipientUpdates).toHaveLength(3);
+    expect(recipientUpdates.every((u) => u.status === 'sent')).toBe(true);
+  });
+
+  it('trips the circuit breaker when failure rate crosses threshold', async () => {
+    const { db, updates } = makeDeliveryDb();
+    const planned = Array.from({ length: 15 }, (_, i) => ({
+      recipientRowId: `r-${i}`,
+      phone: i < 10 ? `+1415fail-meta-limit-${i}` : `+141555500${i}`,
+      params: [],
+    }));
+
+    const plan: BroadcastPlan = {
+      broadcastId: 'bc-2',
+      templateName: 'promo',
+      templateLanguage: 'en',
+      phoneNumberId: 'pn-1',
+      accessToken: 'tok-1',
+      templateRow: null,
+      rejected: 0,
+      planned,
+    };
+
+    const result = await deliverBroadcast(db, plan, {
+      concurrency: 2,
+      circuitBreakerMinSamples: 5,
+      circuitBreakerThreshold: 0.5,
+    });
+
+    expect(result.circuitBreakerTripped).toBe(true);
+    expect(result.circuitBreakerReason).toContain('High failure rate');
+    // Not all 15 should have run because circuit breaker halted it early
+    expect(result.totalProcessed).toBeLessThan(15);
+
+    // Verify error categorization tags
+    const failedUpdates = updates.filter(
+      (u) => u.table === 'broadcast_recipients' && u.status === 'failed'
+    );
+    expect(failedUpdates.length).toBeGreaterThan(0);
+    expect(failedUpdates[0].error_message).toContain('[131049] Meta Ecosystem Marketing Limit');
   });
 });
