@@ -353,4 +353,60 @@ describe('deliverBroadcast concurrency and safety', () => {
     expect(failedUpdates.length).toBeGreaterThan(0);
     expect(failedUpdates[0].error_message).toContain('[131049] Meta Ecosystem Marketing Limit');
   });
+
+  it('halts immediately when broadcast status is stopped/deleted mid-pass', async () => {
+    let broadcastStatus: string | null = 'sending';
+    let recipientSendCount = 0;
+    const db = {
+      from(table: string) {
+        const query: Record<string, unknown> = {
+          select: () => query,
+          eq: () => query,
+          update: () => {
+            if (table === 'broadcast_recipients') {
+              recipientSendCount++;
+              if (recipientSendCount >= 2) {
+                broadcastStatus = 'failed';
+              }
+            }
+            return query;
+          },
+          then: (resolve: (r: unknown) => unknown) => {
+            if (table === 'broadcasts') {
+              return resolve({
+                data: broadcastStatus ? [{ status: broadcastStatus }] : [],
+                error: null,
+              });
+            }
+            return resolve({ count: 0, error: null });
+          },
+        };
+        return query;
+      },
+    } as unknown as SupabaseClient;
+
+    const planned = Array.from({ length: 10 }, (_, i) => ({
+      recipientRowId: `r-${i}`,
+      phone: `+1415555000${i}`,
+      params: [],
+    }));
+
+    const result = await deliverBroadcast(
+      db,
+      {
+        broadcastId: 'bc-stop',
+        templateName: 'promo',
+        templateLanguage: 'en',
+        phoneNumberId: 'pn-1',
+        accessToken: 'tok-1',
+        templateRow: null,
+        rejected: 0,
+        planned,
+      },
+      { concurrency: 1, statusCheckIntervalMs: 0 }
+    );
+
+    expect(result.cancelled).toBe(true);
+    expect(result.totalProcessed).toBeLessThan(10);
+  });
 });

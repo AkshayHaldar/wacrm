@@ -862,7 +862,14 @@
       "confirmSchedule": "Schedule Broadcast",
       "toastRescheduled": "Broadcast rescheduled for {dateTime}.",
       "toastScheduleCancelled": "Schedule cancelled. Broadcast moved back to drafts.",
-      "toastScheduleActionFailed": "Schedule action failed: {error}"
+      "toastScheduleActionFailed": "Schedule action failed: {error}",
+      "stopSending": "Stop Sending",
+      "stopping": "Stopping...",
+      "toastStopped": "Delivery stopped. Unsent recipients were kept as pending.",
+      "toastStopFailed": "Could not stop delivery: {error}",
+      "confirmResumeTitle": "Confirm Send",
+      "confirmResumePendingDesc": "You are about to send {count} pending recipients using the \"{template}\" template.",
+      "confirmResumeFailedDesc": "You are about to retry {count} failed recipients using the \"{template}\" template."
     },
     "new": {
       "title": "New Broadcast",

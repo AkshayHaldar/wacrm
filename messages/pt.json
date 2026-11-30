@@ -862,7 +862,14 @@
       "confirmSchedule": "Agendar disparo",
       "toastRescheduled": "Disparo reagendado para {dateTime}.",
       "toastScheduleCancelled": "Agendamento cancelado. O disparo voltou para rascunhos.",
-      "toastScheduleActionFailed": "Falha na ação de agendamento: {error}"
+      "toastScheduleActionFailed": "Falha na ação de agendamento: {error}",
+      "stopSending": "Parar envio",
+      "stopping": "Parando...",
+      "toastStopped": "Envio interrompido. Os destinatários não enviados permaneceram pendentes.",
+      "toastStopFailed": "Não foi possível parar o envio: {error}",
+      "confirmResumeTitle": "Confirmar envio",
+      "confirmResumePendingDesc": "Você está prestes a enviar para {count} destinatários pendentes usando o modelo \"{template}\".",
+      "confirmResumeFailedDesc": "Você está prestes a tentar novamente {count} destinatários com falha usando o modelo \"{template}\"."
     },
     "new": {
       "title": "Novo disparo",
