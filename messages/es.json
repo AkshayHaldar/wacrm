@@ -844,7 +844,25 @@
       "toastResumeStartedCapped": "Enviando a {count} destinatarios en segundo plano. Otros {remaining} necesitarán otra ejecución.",
       "toastResumeFailed": "No se pudo reanudar: {error}",
       "unknownError": "Error desconocido",
-      "unknownContact": "Desconocido"
+      "unknownContact": "Desconocido",
+      "scheduledFor": "Programada para {dateTime}",
+      "scheduledBannerTitle": "Programada para {dateTime}",
+      "scheduledBannerHint": "{count} destinatarios están en cola y listos. El envío comenzará automáticamente a la hora programada.",
+      "scheduledBannerHintWithTz": "{count} destinatarios están en cola y listos ({timezone}). El envío comenzará automáticamente a la hora programada.",
+      "draftBannerTitle": "Guardada como borrador con destinatarios preparados",
+      "draftBannerHint": "{count} destinatarios están listos. Programa una hora de envío o envía ahora.",
+      "sendNow": "Enviar ahora",
+      "reschedule": "Reprogramar",
+      "scheduleSend": "Programar",
+      "cancelSchedule": "Cancelar programación",
+      "rescheduleDialogTitle": "Reprogramar difusión",
+      "scheduleDialogTitle": "Programar difusión",
+      "rescheduleDialogDesc": "Elige una fecha y hora futura para el envío automático.",
+      "saveReschedule": "Guardar programación",
+      "confirmSchedule": "Programar difusión",
+      "toastRescheduled": "Difusión reprogramada para {dateTime}.",
+      "toastScheduleCancelled": "Programación cancelada. La difusión volvió a borradores.",
+      "toastScheduleActionFailed": "Error en la programación: {error}"
     },
     "new": {
       "title": "Nueva difusión",
@@ -860,6 +878,7 @@
       "toastNotLinked": "Tu perfil no está vinculado a una cuenta.",
       "toastFailedDraft": "Error al guardar el borrador: {error}",
       "toastDraftSaved": "Borrador guardado",
+      "toastScheduled": "Difusión programada para {dateTime}",
       "broadcastFailed": "Falló la difusión"
     },
     "wizard": {
@@ -981,7 +1000,20 @@
         "estimatedReach": "Alcance estimado",
         "language": "Idioma",
         "confirmTitle": "Confirmar difusión",
-        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer."
+        "confirmDesc": "Estás a punto de enviar esta difusión a <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b>. Esta acción no se puede deshacer.",
+        "deliveryTiming": "Momento de envío",
+        "modeNowTitle": "Enviar inmediatamente",
+        "modeNowDesc": "Comienza a enviar a tu audiencia de inmediato.",
+        "modeScheduleTitle": "Programar para después",
+        "modeScheduleDesc": "Elige una fecha y hora para el envío automático.",
+        "scheduleDateLabel": "Fecha",
+        "scheduleTimeLabel": "Hora",
+        "timezoneLabel": "Zona horaria: {timezone}",
+        "scheduleFutureRequired": "Selecciona una fecha y hora en el futuro.",
+        "scheduling": "Programando...",
+        "scheduleBroadcast": "Programar difusión",
+        "confirmScheduleTitle": "Confirmar difusión programada",
+        "confirmScheduleDesc": "Estás a punto de programar esta difusión para <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b> el <b>{dateTime}</b>."
       }
     },
     "sending": {
@@ -996,6 +1028,7 @@
       "fetchRecipientsFailed": "No se pudieron obtener los destinatarios de la difusión",
       "apiRequestFailed": "Falló la solicitud a la API de difusión",
       "noPhoneOnContact": "El contacto no tiene número de teléfono",
+      "invalidScheduleTime": "La hora programada debe ser una fecha y hora válida en el futuro.",
       "unknownError": "Error desconocido"
     }
   },

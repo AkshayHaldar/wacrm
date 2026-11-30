@@ -53,6 +53,8 @@ export interface CreateBroadcastParams {
   templateName: string;
   templateLanguage?: string | null;
   recipients: BroadcastRecipientInput[];
+  scheduledAt?: string | null;
+  scheduledTimezone?: string | null;
 }
 
 interface PlannedRecipient {
@@ -222,6 +224,23 @@ export async function createBroadcast(
   }
 
   const broadcastId = createdRows[0].broadcast_id as string;
+
+  if (params.scheduledAt) {
+    const { error: schedErr } = await db
+      .from('broadcasts')
+      .update({
+        status: 'scheduled',
+        scheduled_at: params.scheduledAt,
+        scheduled_timezone: params.scheduledTimezone ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', broadcastId);
+    if (schedErr) {
+      console.error('[broadcast-core] schedule broadcast error:', schedErr);
+      await db.from('broadcasts').delete().eq('id', broadcastId);
+      throw new BroadcastError('internal', 'Failed to schedule broadcast', 500);
+    }
+  }
 
   // Pair each inserted recipient row back to its phone/params by
   // contact_id — unambiguous now that duplicates are collapsed.

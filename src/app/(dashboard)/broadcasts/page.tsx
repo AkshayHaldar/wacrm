@@ -13,11 +13,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Radio, Plus, Loader2 } from 'lucide-react';
+import { Radio, Plus, Loader2, CalendarClock } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
+import { useNow } from '@/hooks/use-now';
 
 /**
  * Poll cadence while any broadcast is sending. Kept modest so we don't
@@ -96,6 +97,19 @@ export default function BroadcastsPage() {
     [broadcasts],
   );
 
+  const nowMs = useNow();
+  const anyDueSoon = useMemo(() => {
+    const soonMs = nowMs + 90_000;
+    return broadcasts.some(
+      (b) =>
+        b.status === 'scheduled' &&
+        Boolean(b.scheduled_at) &&
+        new Date(b.scheduled_at!).getTime() <= soonMs,
+    );
+  }, [broadcasts, nowMs]);
+
+  const shouldPoll = anySending || anyDueSoon;
+
   useEffect(() => {
     function startPolling() {
       if (pollTimer.current) return;
@@ -111,7 +125,7 @@ export default function BroadcastsPage() {
     // the user is away, and ensures a fresh fetch the moment they
     // refocus so they don't see stale data on return.
     function handleVisibilityChange() {
-      if (!anySending) return;
+      if (!shouldPoll) return;
       if (document.visibilityState === 'hidden') {
         stopPolling();
       } else {
@@ -120,7 +134,7 @@ export default function BroadcastsPage() {
       }
     }
 
-    if (anySending && document.visibilityState === 'visible') {
+    if (shouldPoll && document.visibilityState === 'visible') {
       startPolling();
     } else {
       stopPolling();
@@ -130,7 +144,7 @@ export default function BroadcastsPage() {
       stopPolling();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [anySending]);
+  }, [shouldPoll]);
 
   if (loading) {
     return (
@@ -278,7 +292,14 @@ export default function BroadcastsPage() {
                       </span>
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground sm:table-cell">
-                      {new Date(broadcast.created_at).toLocaleDateString()}
+                      {broadcast.status === 'scheduled' && broadcast.scheduled_at ? (
+                        <span className="inline-flex items-center gap-1.5 text-blue-400">
+                          <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                          <span>{new Date(broadcast.scheduled_at).toLocaleString()}</span>
+                        </span>
+                      ) : (
+                        new Date(broadcast.created_at).toLocaleDateString()
+                      )}
                     </TableCell>
                   </TableRow>
                 );

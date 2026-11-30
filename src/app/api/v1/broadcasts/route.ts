@@ -42,6 +42,7 @@ import {
   deliverBroadcast,
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
+import { parseScheduledAt } from '@/lib/whatsapp/broadcast-schedule';
 
 export async function POST(request: Request) {
   try {
@@ -59,6 +60,20 @@ export async function POST(request: Request) {
       typeof body.template_name === 'string' ? body.template_name : '';
     const recipients = Array.isArray(body.recipients) ? body.recipients : [];
 
+    let scheduledAt: string | null = null;
+    let scheduledTimezone: string | null = null;
+    if (body.scheduled_at !== undefined && body.scheduled_at !== null) {
+      const parsedSchedule = parseScheduledAt(
+        body.scheduled_at,
+        body.scheduled_timezone
+      );
+      if (!parsedSchedule.ok) {
+        return fail('bad_request', parsedSchedule.error, 400);
+      }
+      scheduledAt = parsedSchedule.value.iso;
+      scheduledTimezone = parsedSchedule.value.timezone;
+    }
+
     const auditUserId = await resolveAuditUserId(ctx.supabase, ctx.accountId);
 
     const plan = await createBroadcast(ctx.supabase, ctx.accountId, auditUserId, {
@@ -72,17 +87,23 @@ export async function POST(request: Request) {
         to: typeof r?.to === 'string' ? r.to : '',
         params: Array.isArray(r?.params) ? r.params : undefined,
       })),
+      scheduledAt,
+      scheduledTimezone,
     });
 
-    // Fan out after the response is sent. Uses the same service-role
-    // client — no request-scoped auth needed for the Meta calls or
-    // the account-scoped row updates.
-    after(() => deliverBroadcast(ctx.supabase, plan));
+    if (!scheduledAt) {
+      // Fan out after the response is sent. Uses the same service-role
+      // client — no request-scoped auth needed for the Meta calls or
+      // the account-scoped row updates.
+      after(() => deliverBroadcast(ctx.supabase, plan));
+    }
 
     return ok(
       {
         broadcast_id: plan.broadcastId,
-        status: 'sending',
+        status: scheduledAt ? 'scheduled' : 'sending',
+        ...(scheduledAt ? { scheduled_at: scheduledAt } : {}),
+        ...(scheduledTimezone ? { scheduled_timezone: scheduledTimezone } : {}),
         total_recipients: plan.planned.length,
         accepted: plan.planned.length,
         rejected: plan.rejected,

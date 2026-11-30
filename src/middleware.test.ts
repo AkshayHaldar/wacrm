@@ -138,3 +138,25 @@ describe("middleware — every dashboard route requires a session", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
   });
 });
+
+describe("middleware — whatsapp API auth gating", () => {
+  it("allows /api/whatsapp/broadcast/cron through without a user session (uses x-cron-secret)", async () => {
+    mockUser = null;
+
+    const res = await middleware(
+      new NextRequest("https://app.test/api/whatsapp/broadcast/cron"),
+    );
+
+    expect(res.status).toBe(200);
+  });
+
+  it("blocks /api/whatsapp/broadcast/[id]/schedule without a user session", async () => {
+    mockUser = null;
+
+    const res = await middleware(
+      new NextRequest("https://app.test/api/whatsapp/broadcast/bc-1/schedule"),
+    );
+
+    expect(res.status).toBe(401);
+  });
+});

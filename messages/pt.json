@@ -844,7 +844,25 @@
       "toastResumeStartedCapped": "Enviando para {count} destinatários em segundo plano. Outros {remaining} precisarão de mais uma execução.",
       "toastResumeFailed": "Não foi possível retomar: {error}",
       "unknownError": "Erro desconhecido",
-      "unknownContact": "Desconhecido"
+      "unknownContact": "Desconhecido",
+      "scheduledFor": "Agendado para {dateTime}",
+      "scheduledBannerTitle": "Agendado para {dateTime}",
+      "scheduledBannerHint": "{count} destinatários estão na fila e prontos. O envio começará automaticamente no horário agendado.",
+      "scheduledBannerHintWithTz": "{count} destinatários estão na fila e prontos ({timezone}). O envio começará automaticamente no horário agendado.",
+      "draftBannerTitle": "Salvo como rascunho com destinatários preparados",
+      "draftBannerHint": "{count} destinatários estão prontos. Agende um horário de envio ou envie agora.",
+      "sendNow": "Enviar agora",
+      "reschedule": "Reagendar",
+      "scheduleSend": "Agendar",
+      "cancelSchedule": "Cancelar agendamento",
+      "rescheduleDialogTitle": "Reagendar disparo",
+      "scheduleDialogTitle": "Agendar disparo",
+      "rescheduleDialogDesc": "Escolha uma data e hora futuras para o envio automático.",
+      "saveReschedule": "Salvar agendamento",
+      "confirmSchedule": "Agendar disparo",
+      "toastRescheduled": "Disparo reagendado para {dateTime}.",
+      "toastScheduleCancelled": "Agendamento cancelado. O disparo voltou para rascunhos.",
+      "toastScheduleActionFailed": "Falha na ação de agendamento: {error}"
     },
     "new": {
       "title": "Novo disparo",
@@ -860,6 +878,7 @@
       "toastNotLinked": "Seu perfil não está vinculado a uma conta.",
       "toastFailedDraft": "Falha ao salvar o rascunho: {error}",
       "toastDraftSaved": "Rascunho salvo",
+      "toastScheduled": "Disparo agendado para {dateTime}",
       "broadcastFailed": "Falha no disparo"
     },
     "wizard": {
@@ -981,7 +1000,20 @@
         "estimatedReach": "Alcance estimado",
         "language": "Idioma",
         "confirmTitle": "Confirmar disparo",
-        "confirmDesc": "Você está prestes a enviar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b>. Esta ação não pode ser desfeita."
+        "confirmDesc": "Você está prestes a enviar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b>. Esta ação não pode ser desfeita.",
+        "deliveryTiming": "Momento do envio",
+        "modeNowTitle": "Enviar imediatamente",
+        "modeNowDesc": "Comece a enviar para o seu público agora mesmo.",
+        "modeScheduleTitle": "Agendar para depois",
+        "modeScheduleDesc": "Escolha uma data e hora para o envio automático.",
+        "scheduleDateLabel": "Data",
+        "scheduleTimeLabel": "Hora",
+        "timezoneLabel": "Fuso horário: {timezone}",
+        "scheduleFutureRequired": "Selecione uma data e hora no futuro.",
+        "scheduling": "Agendando...",
+        "scheduleBroadcast": "Agendar disparo",
+        "confirmScheduleTitle": "Confirmar disparo agendado",
+        "confirmScheduleDesc": "Você está prestes a agendar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b> em <b>{dateTime}</b>."
       }
     },
     "sending": {
@@ -996,6 +1028,7 @@
       "fetchRecipientsFailed": "Falha ao buscar os destinatários do disparo",
       "apiRequestFailed": "Falha na requisição à API de disparo",
       "noPhoneOnContact": "O contato não tem número de telefone",
+      "invalidScheduleTime": "O horário agendado deve ser uma data e hora válida no futuro.",
       "unknownError": "Erro desconhecido"
     }
   },
