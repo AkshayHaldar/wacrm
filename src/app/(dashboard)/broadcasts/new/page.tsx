@@ -9,7 +9,7 @@ import { MessageTemplate } from '@/types';
 import { Step1ChooseTemplate } from '@/components/broadcasts/step1-choose-template';
 import { Step2SelectAudience } from '@/components/broadcasts/step2-select-audience';
 import { Step3Personalize } from '@/components/broadcasts/step3-personalize';
-import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
+import { Step4ScheduleSend, type BroadcastScheduleSelection } from '@/components/broadcasts/step4-schedule-send';
 import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -46,7 +46,7 @@ export default function NewBroadcastPage() {
   const [headerMediaUrl, setHeaderMediaUrl] = useState('');
   const [name, setName] = useState('');
 
-  async function handleSend() {
+  async function handleSend(schedule?: BroadcastScheduleSelection) {
     if (!template) return;
 
     try {
@@ -62,7 +62,16 @@ export default function NewBroadcastPage() {
         },
         variables,
         headerMediaUrl,
+        scheduledAt: schedule?.scheduledAt,
+        scheduledTimezone: schedule?.scheduledTimezone,
       });
+      if (schedule?.scheduledAt) {
+        toast.success(
+          t('toastScheduled', {
+            dateTime: new Date(schedule.scheduledAt).toLocaleString(),
+          }),
+        );
+      }
       router.push(`/broadcasts/${broadcastId}`);
     } catch (err) {
       // Previously swallowed with console.error — the wizard would

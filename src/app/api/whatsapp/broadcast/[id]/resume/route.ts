@@ -18,11 +18,8 @@ import { NextResponse } from 'next/server';
 import { after } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
-import {
-  BroadcastError,
-  deliverBroadcast,
-  finalizeBroadcastStatus,
-} from '@/lib/whatsapp/broadcast-core';
+import { BroadcastError } from '@/lib/whatsapp/broadcast-core';
+import { runBroadcastPass } from '@/lib/whatsapp/broadcast-runner';
 import {
   claimBroadcastDelivery,
   markBroadcastSending,
@@ -100,57 +97,10 @@ export async function POST(
     // account-scoped read above.
     const admin = supabaseAdmin();
     after(async () => {
-      const startTime = Date.now();
-      const MAX_EXECUTION_TIME_MS = 240 * 1000; // 4 minutes (safe within 300s maxDuration)
-
-      try {
-        let currentPlan = plan;
-        while (currentPlan && currentPlan.planned.length > 0) {
-          const result = await deliverBroadcast(admin, currentPlan);
-
-          // Stop if the safety circuit breaker tripped to protect Meta phone number quality score
-          if (result.circuitBreakerTripped) {
-            console.warn(
-              `[broadcast-resume] Broadcast ${id} halted by safety circuit breaker: ${result.circuitBreakerReason}`
-            );
-            break;
-          }
-
-          // If execution time is reaching safety limit, yield for subsequent pass
-          if (Date.now() - startTime > MAX_EXECUTION_TIME_MS) {
-            console.log(
-              `[broadcast-resume] Broadcast ${id} pass reached 240s serverless safety budget. Yielding remaining.`
-            );
-            break;
-          }
-
-          // Auto-chain next chunk if there are still pending recipients
-          try {
-            const next = await planBroadcastResume(admin, accountId, id, scope);
-            if (!next || next.plan.planned.length === 0) {
-              break;
-            }
-            currentPlan = next.plan;
-          } catch (planErr) {
-            if (
-              planErr instanceof BroadcastError &&
-              planErr.code === 'nothing_to_resume'
-            ) {
-              break;
-            }
-            throw planErr;
-          }
-        }
-      } catch (err) {
-        console.error(
-          '[broadcast-resume] delivery threw:',
-          err instanceof Error ? err.message : err
-        );
-        // Don't leave it mid-flight — settle whatever did land.
-        await finalizeBroadcastStatus(admin, id).catch(() => {});
-      } finally {
-        await releaseBroadcastDelivery(admin, id);
-      }
+      await runBroadcastPass(admin, accountId, id, plan, {
+        scope,
+        logPrefix: '[broadcast-resume]',
+      });
     });
 
     return NextResponse.json(

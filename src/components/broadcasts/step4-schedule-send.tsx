@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { countAudience, type AudienceConfig } from '@/lib/broadcast-audience';
 import { createClient } from '@/lib/supabase/client';
 import { MessageTemplate } from '@/types';
@@ -15,15 +15,30 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { ArrowLeft, Send, Loader2, Users, Save } from 'lucide-react';
+import { ArrowLeft, Send, Loader2, Users, Save, CalendarClock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useNow } from '@/hooks/use-now';
+import {
+  ScheduleDateTimePicker,
+  getBrowserTimezone,
+} from '@/components/broadcasts/schedule-datetime-picker';
+import {
+  combineLocalDateAndTime,
+  getDefaultScheduleDate,
+  toLocalDateAndTimeInputs,
+} from '@/lib/whatsapp/broadcast-schedule';
+
+export interface BroadcastScheduleSelection {
+  scheduledAt: string;
+  scheduledTimezone: string;
+}
 
 interface Step4Props {
   name: string;
   onNameChange: (name: string) => void;
   template: MessageTemplate;
   audience: AudienceConfig;
-  onSend: () => void;
+  onSend: (schedule?: BroadcastScheduleSelection) => void;
   onSaveDraft?: () => void;
   onBack: () => void;
   isProcessing: boolean;
@@ -46,6 +61,14 @@ export function Step4ScheduleSend({
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
   const [loadingReach, setLoadingReach] = useState(true);
 
+  const [deliveryMode, setDeliveryMode] = useState<'now' | 'schedule'>('now');
+  const defaultInputs = useMemo(
+    () => toLocalDateAndTimeInputs(getDefaultScheduleDate()),
+    [],
+  );
+  const [scheduleDate, setScheduleDate] = useState(defaultInputs.date);
+  const [scheduleTime, setScheduleTime] = useState(defaultInputs.time);
+
   useEffect(() => {
     async function calculateReach() {
       setLoadingReach(true);
@@ -60,6 +83,31 @@ export function Step4ScheduleSend({
 
     calculateReach();
   }, [audience]);
+
+  const nowMs = useNow();
+  const scheduledDateObj = useMemo(
+    () => combineLocalDateAndTime(scheduleDate, scheduleTime),
+    [scheduleDate, scheduleTime],
+  );
+  const isScheduleValid =
+    deliveryMode === 'now' ||
+    Boolean(scheduledDateObj && scheduledDateObj.getTime() > nowMs);
+
+  const formattedScheduleTime = scheduledDateObj
+    ? scheduledDateObj.toLocaleString()
+    : '';
+
+  function handleConfirmSend() {
+    setShowConfirm(false);
+    if (deliveryMode === 'schedule' && scheduledDateObj) {
+      onSend({
+        scheduledAt: scheduledDateObj.toISOString(),
+        scheduledTimezone: getBrowserTimezone(),
+      });
+      return;
+    }
+    onSend();
+  }
 
   const audienceLabel =
     audience.type === 'all'
@@ -122,13 +170,92 @@ export function Step4ScheduleSend({
         </div>
       </div>
 
+      {/* Delivery Schedule */}
+      <div className="rounded-xl border border-border bg-card/50 p-4 space-y-4">
+        <p className="text-sm font-medium text-foreground">{t('scheduleSend.deliveryTiming')}</p>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setDeliveryMode('now')}
+            disabled={isProcessing}
+            className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition-all ${
+              deliveryMode === 'now'
+                ? 'border-primary bg-primary/10'
+                : 'border-border bg-muted/30 hover:border-border/80 hover:bg-muted/60'
+            }`}
+          >
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                deliveryMode === 'now'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              <Send className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t('scheduleSend.modeNowTitle')}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t('scheduleSend.modeNowDesc')}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDeliveryMode('schedule')}
+            disabled={isProcessing}
+            className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition-all ${
+              deliveryMode === 'schedule'
+                ? 'border-primary bg-primary/10'
+                : 'border-border bg-muted/30 hover:border-border/80 hover:bg-muted/60'
+            }`}
+          >
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                deliveryMode === 'schedule'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
+              }`}
+            >
+              <CalendarClock className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t('scheduleSend.modeScheduleTitle')}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t('scheduleSend.modeScheduleDesc')}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        {deliveryMode === 'schedule' && (
+          <ScheduleDateTimePicker
+            date={scheduleDate}
+            time={scheduleTime}
+            onDateChange={setScheduleDate}
+            onTimeChange={setScheduleTime}
+            disabled={isProcessing}
+          />
+        )}
+      </div>
+
       {/* Processing overlay */}
       {isProcessing && (
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <p className="text-sm font-medium text-foreground">{t('scheduleSend.sending')}</p>
+              <p className="text-sm font-medium text-foreground">
+                {deliveryMode === 'schedule'
+                  ? t('scheduleSend.scheduling')
+                  : t('scheduleSend.sending')}
+              </p>
             </div>
             <span className="text-xs font-medium text-primary">{progress}%</span>
           </div>
@@ -166,51 +293,79 @@ export function Step4ScheduleSend({
           )}
 
           <Dialog open={showConfirm} onOpenChange={setShowConfirm}>
-          <DialogTrigger
-            render={
-              <Button
-                disabled={!name.trim() || isProcessing}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              />
-            }
-          >
-            <Send className="h-4 w-4" />
-            {t('scheduleSend.sendNow')}
-          </DialogTrigger>
-          <DialogContent className="border-border bg-popover sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-popover-foreground">{t('scheduleSend.confirmTitle')}</DialogTitle>
-              <DialogDescription className="text-muted-foreground">
-                {t.rich('scheduleSend.confirmDesc', {
-                  count: estimatedReach,
-                  template: template.name,
-                  b: (chunks) => (
-                    <span className="font-medium text-popover-foreground">{chunks}</span>
-                  ),
-                })}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setShowConfirm(false)}
-                className="border-border text-muted-foreground"
-              >
-                {t('cancel')}
-              </Button>
-              <Button
-                onClick={() => {
-                  setShowConfirm(false);
-                  onSend();
-                }}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                <Send className="h-4 w-4" />
-                {t('scheduleSend.sendNow')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            <DialogTrigger
+              render={
+                <Button
+                  disabled={!name.trim() || isProcessing || !isScheduleValid}
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                />
+              }
+            >
+              {deliveryMode === 'schedule' ? (
+                <>
+                  <CalendarClock className="h-4 w-4" />
+                  {t('scheduleSend.scheduleBroadcast')}
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  {t('scheduleSend.sendNow')}
+                </>
+              )}
+            </DialogTrigger>
+            <DialogContent className="border-border bg-popover sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle className="text-popover-foreground">
+                  {deliveryMode === 'schedule'
+                    ? t('scheduleSend.confirmScheduleTitle')
+                    : t('scheduleSend.confirmTitle')}
+                </DialogTitle>
+                <DialogDescription className="text-muted-foreground">
+                  {deliveryMode === 'schedule'
+                    ? t.rich('scheduleSend.confirmScheduleDesc', {
+                        count: estimatedReach,
+                        template: template.name,
+                        dateTime: formattedScheduleTime,
+                        b: (chunks) => (
+                          <span className="font-medium text-popover-foreground">{chunks}</span>
+                        ),
+                      })
+                    : t.rich('scheduleSend.confirmDesc', {
+                        count: estimatedReach,
+                        template: template.name,
+                        b: (chunks) => (
+                          <span className="font-medium text-popover-foreground">{chunks}</span>
+                        ),
+                      })}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setShowConfirm(false)}
+                  className="border-border text-muted-foreground"
+                >
+                  {t('cancel')}
+                </Button>
+                <Button
+                  onClick={handleConfirmSend}
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  {deliveryMode === 'schedule' ? (
+                    <>
+                      <CalendarClock className="h-4 w-4" />
+                      {t('scheduleSend.scheduleBroadcast')}
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      {t('scheduleSend.sendNow')}
+                    </>
+                  )}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
     </div>

@@ -844,7 +844,25 @@
       "toastResumeStartedCapped": "Sending {count} recipients in the background. {remaining} more will need another run.",
       "toastResumeFailed": "Could not resume: {error}",
       "unknownError": "Unknown error",
-      "unknownContact": "Unknown"
+      "unknownContact": "Unknown",
+      "scheduledFor": "Scheduled for {dateTime}",
+      "scheduledBannerTitle": "Scheduled for {dateTime}",
+      "scheduledBannerHint": "{count} recipients are queued and ready. Delivery will start automatically at the scheduled time.",
+      "scheduledBannerHintWithTz": "{count} recipients are queued and ready ({timezone}). Delivery will start automatically at the scheduled time.",
+      "draftBannerTitle": "Saved as draft with prepared recipients",
+      "draftBannerHint": "{count} recipients are ready. Schedule a delivery time or send now.",
+      "sendNow": "Send Now",
+      "reschedule": "Reschedule",
+      "scheduleSend": "Schedule",
+      "cancelSchedule": "Cancel Schedule",
+      "rescheduleDialogTitle": "Reschedule Broadcast",
+      "scheduleDialogTitle": "Schedule Broadcast",
+      "rescheduleDialogDesc": "Choose a future date and time for automatic delivery.",
+      "saveReschedule": "Save Schedule",
+      "confirmSchedule": "Schedule Broadcast",
+      "toastRescheduled": "Broadcast rescheduled for {dateTime}.",
+      "toastScheduleCancelled": "Schedule cancelled. Broadcast moved back to drafts.",
+      "toastScheduleActionFailed": "Schedule action failed: {error}"
     },
     "new": {
       "title": "New Broadcast",
@@ -860,6 +878,7 @@
       "toastNotLinked": "Your profile is not linked to an account.",
       "toastFailedDraft": "Failed to save draft: {error}",
       "toastDraftSaved": "Draft saved",
+      "toastScheduled": "Broadcast scheduled for {dateTime}",
       "broadcastFailed": "Broadcast failed"
     },
     "wizard": {
@@ -981,7 +1000,20 @@
         "estimatedReach": "Estimated Reach",
         "language": "Language",
         "confirmTitle": "Confirm Broadcast",
-        "confirmDesc": "You are about to send this broadcast to <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template. This action cannot be undone."
+        "confirmDesc": "You are about to send this broadcast to <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template. This action cannot be undone.",
+        "deliveryTiming": "Delivery Timing",
+        "modeNowTitle": "Send Immediately",
+        "modeNowDesc": "Start delivering to your audience right away.",
+        "modeScheduleTitle": "Schedule for Later",
+        "modeScheduleDesc": "Pick a date and time for automatic delivery.",
+        "scheduleDateLabel": "Date",
+        "scheduleTimeLabel": "Time",
+        "timezoneLabel": "Timezone: {timezone}",
+        "scheduleFutureRequired": "Please select a date and time in the future.",
+        "scheduling": "Scheduling...",
+        "scheduleBroadcast": "Schedule Broadcast",
+        "confirmScheduleTitle": "Confirm Scheduled Broadcast",
+        "confirmScheduleDesc": "You are about to schedule this broadcast for <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template on <b>{dateTime}</b>."
       }
     },
     "sending": {
@@ -996,6 +1028,7 @@
       "fetchRecipientsFailed": "Failed to fetch broadcast recipients",
       "apiRequestFailed": "Broadcast API request failed",
       "noPhoneOnContact": "No phone number on contact",
+      "invalidScheduleTime": "Scheduled time must be a valid date and time in the future.",
       "unknownError": "Unknown error"
     }
   },

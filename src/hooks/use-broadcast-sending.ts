@@ -11,6 +11,7 @@ import { normalizeKey } from '@/lib/contacts/dedupe';
 import { fetchAllInChunks } from '@/lib/supabase/paged-query';
 import { Contact, MessageTemplate } from '@/types';
 import { getT } from '@/lib/i18n/translate';
+import { parseScheduledAt } from '@/lib/whatsapp/broadcast-schedule';
 
 export type {
   AudienceConfig,
@@ -42,6 +43,13 @@ interface BroadcastPayload {
    * falls back to the template's stored URL only when this is empty.
    */
   headerMediaUrl?: string;
+  /**
+   * Optional ISO-8601 UTC timestamp for deferred delivery. When omitted,
+   * the broadcast starts sending immediately.
+   */
+  scheduledAt?: string;
+  /** Optional IANA timezone name captured when scheduling. */
+  scheduledTimezone?: string;
 }
 
 interface UseBroadcastSendingReturn {
@@ -248,7 +256,22 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     const supabase = createClient();
 
     try {
-      // ── Step 0: Resolve current user ──────────────────────────────
+      // ── Step 0: Validate schedule (if provided) & resolve user ────
+      let scheduledIso: string | null = null;
+      let scheduledTimezone: string | null = null;
+      if (payload.scheduledAt) {
+        const parsedSchedule = parseScheduledAt(
+          payload.scheduledAt,
+          payload.scheduledTimezone,
+        );
+        if (!parsedSchedule.ok) {
+          throw new Error(t('invalidScheduleTime'));
+        }
+        scheduledIso = parsedSchedule.value.iso;
+        scheduledTimezone = parsedSchedule.value.timezone;
+      }
+      const isScheduled = Boolean(scheduledIso);
+
       // broadcasts.user_id is NOT NULL + guarded by RLS
       // (auth.uid() = user_id). Without this, the INSERT below was
       // silently failing with 23502 / 42501 — the wizard would
@@ -292,7 +315,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,
           },
-          status: 'sending',
+          status: isScheduled ? 'scheduled' : 'sending',
+          scheduled_at: scheduledIso,
+          scheduled_timezone: scheduledTimezone,
           total_recipients: contacts.length,
           sent_count: 0,
           delivered_count: 0,
@@ -368,24 +393,24 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         }
       }
 
-      // ── Step 4: Dispatch delivery to server-side background worker ──
-      // Offload the delivery loop to the server via the resume endpoint.
-      // The server takes the delivery lock, delivers messages sequentially
-      // in after(), and updates DB status. This ensures that closing the
-      // browser tab or putting the computer to sleep never halts delivery.
+      // ── Step 4: Dispatch delivery immediately (unless scheduled) ────
+      // Scheduled broadcasts remain 'scheduled' with frozen pending rows
+      // until the cron worker (or manual Send Now) promotes them.
       setProgress(60);
-      try {
-        const res = await fetch(`/api/whatsapp/broadcast/${broadcast.id}/resume`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scope: 'pending' }),
-        });
-        if (!res.ok) {
-          const payload = await res.json().catch(() => ({}));
-          console.warn('[broadcast] Server delivery kickoff responded with error:', payload);
+      if (!isScheduled) {
+        try {
+          const res = await fetch(`/api/whatsapp/broadcast/${broadcast.id}/resume`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'pending' }),
+          });
+          if (!res.ok) {
+            const payload = await res.json().catch(() => ({}));
+            console.warn('[broadcast] Server delivery kickoff responded with error:', payload);
+          }
+        } catch (err) {
+          console.warn('[broadcast] Server delivery kickoff network error:', err);
         }
-      } catch (err) {
-        console.warn('[broadcast] Server delivery kickoff network error:', err);
       }
 
       setProgress(100);

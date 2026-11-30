@@ -20,6 +20,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   ArrowLeft,
   Loader2,
   Users,
@@ -35,6 +43,8 @@ import {
   PlayCircle,
   RotateCcw,
   AlertTriangle,
+  CalendarClock,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -43,6 +53,16 @@ import {
 } from '@/lib/broadcast-status';
 import { fetchAllPages } from '@/lib/supabase/paged-query';
 import { useTranslations } from 'next-intl';
+import { useNow } from '@/hooks/use-now';
+import {
+  ScheduleDateTimePicker,
+  getBrowserTimezone,
+} from '@/components/broadcasts/schedule-datetime-picker';
+import {
+  combineLocalDateAndTime,
+  getDefaultScheduleDate,
+  toLocalDateAndTimeInputs,
+} from '@/lib/whatsapp/broadcast-schedule';
 
 const DELIVERY_LOCK_STALE_MS = 30 * 60 * 1000;
 
@@ -168,6 +188,12 @@ export default function BroadcastDetailPage() {
   const [resumingScope, setResumingScope] = useState<
     'pending' | 'failed' | null
   >(null);
+  const [scheduleAction, setScheduleAction] = useState<
+    'send_now' | 'reschedule' | 'cancel' | null
+  >(null);
+  const [showRescheduleDialog, setShowRescheduleDialog] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
 
   const fetchData = useCallback(async () => {
     try {
@@ -203,17 +229,22 @@ export default function BroadcastDetailPage() {
     fetchData();
   }, [fetchData]);
 
-  // Live polling while the campaign is sending so counts and status
-  // update in real-time without requiring manual page refreshes.
+  // Live polling while the campaign is sending (or within 90s of firing)
+  // so counts and status update in real-time without manual refreshes.
   useEffect(() => {
-    if (broadcast?.status !== 'sending') return;
+    const isDueSoon =
+      broadcast?.status === 'scheduled' &&
+      Boolean(broadcast?.scheduled_at) &&
+      new Date(broadcast!.scheduled_at!).getTime() <= Date.now() + 90_000;
+
+    if (broadcast?.status !== 'sending' && !isDueSoon) return;
 
     const intervalId = setInterval(() => {
       fetchData();
     }, 3000);
 
     return () => clearInterval(intervalId);
-  }, [broadcast?.status, fetchData]);
+  }, [broadcast?.status, broadcast?.scheduled_at, fetchData]);
 
   const filteredRecipients = useMemo(
     () =>
@@ -326,6 +357,122 @@ export default function BroadcastDetailPage() {
     }
   }
 
+  const nowMs = useNow();
+  const rescheduleDateObj = useMemo(
+    () => combineLocalDateAndTime(rescheduleDate, rescheduleTime),
+    [rescheduleDate, rescheduleTime],
+  );
+  const isRescheduleValid = Boolean(
+    rescheduleDateObj && rescheduleDateObj.getTime() > nowMs,
+  );
+
+  function openRescheduleDialog() {
+    const existingDate =
+      broadcast?.scheduled_at &&
+      new Date(broadcast.scheduled_at).getTime() > Date.now()
+        ? new Date(broadcast.scheduled_at)
+        : getDefaultScheduleDate();
+    const inputs = toLocalDateAndTimeInputs(existingDate);
+    setRescheduleDate(inputs.date);
+    setRescheduleTime(inputs.time);
+    setShowRescheduleDialog(true);
+  }
+
+  async function handleReschedule() {
+    if (!rescheduleDateObj || rescheduleDateObj.getTime() <= Date.now()) return;
+    setScheduleAction('reschedule');
+    try {
+      const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/schedule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scheduled_at: rescheduleDateObj.toISOString(),
+          scheduled_timezone: getBrowserTimezone(),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          t('toastScheduleActionFailed', {
+            error: payload?.error || `HTTP ${res.status}`,
+          }),
+        );
+        return;
+      }
+      setShowRescheduleDialog(false);
+      toast.success(
+        t('toastRescheduled', {
+          dateTime: rescheduleDateObj.toLocaleString(),
+        }),
+      );
+      await fetchData();
+    } catch (err) {
+      toast.error(
+        t('toastScheduleActionFailed', {
+          error: err instanceof Error ? err.message : t('unknownError'),
+        }),
+      );
+    } finally {
+      setScheduleAction(null);
+    }
+  }
+
+  async function handleSendScheduledNow() {
+    setScheduleAction('send_now');
+    try {
+      const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/schedule`, {
+        method: 'POST',
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          t('toastScheduleActionFailed', {
+            error: payload?.error || `HTTP ${res.status}`,
+          }),
+        );
+        return;
+      }
+      toast.success(t('toastResumeStarted', { count: payload.sending ?? pendingCount }));
+      await fetchData();
+    } catch (err) {
+      toast.error(
+        t('toastScheduleActionFailed', {
+          error: err instanceof Error ? err.message : t('unknownError'),
+        }),
+      );
+    } finally {
+      setScheduleAction(null);
+    }
+  }
+
+  async function handleCancelSchedule() {
+    setScheduleAction('cancel');
+    try {
+      const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/schedule`, {
+        method: 'DELETE',
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          t('toastScheduleActionFailed', {
+            error: payload?.error || `HTTP ${res.status}`,
+          }),
+        );
+        return;
+      }
+      toast.success(t('toastScheduleCancelled'));
+      await fetchData();
+    } catch (err) {
+      toast.error(
+        t('toastScheduleActionFailed', {
+          error: err instanceof Error ? err.message : t('unknownError'),
+        }),
+      );
+    } finally {
+      setScheduleAction(null);
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true);
     const supabase = createClient();
@@ -371,7 +518,7 @@ export default function BroadcastDetailPage() {
     broadcast.status === 'sending' &&
     Boolean(broadcast.delivery_locked_at) &&
     new Date(broadcast.delivery_locked_at!).getTime() >
-      Date.now() - DELIVERY_LOCK_STALE_MS;
+      nowMs - DELIVERY_LOCK_STALE_MS;
 
   const pendingCount = Math.max(
     0,
@@ -413,12 +560,23 @@ export default function BroadcastDetailPage() {
                 {tStatus(status.label)}
               </span>
             </div>
-            <div className="mt-1 flex items-center gap-3 text-sm text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
               <span>{t('template', { name: broadcast.template_name })}</span>
               <span>-</span>
               <span>
                 {t('createdAt', { date: new Date(broadcast.created_at).toLocaleDateString() })}
               </span>
+              {broadcast.status === 'scheduled' && broadcast.scheduled_at && (
+                <>
+                  <span>-</span>
+                  <span className="inline-flex items-center gap-1.5 text-blue-400">
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    {t('scheduledFor', {
+                      dateTime: new Date(broadcast.scheduled_at).toLocaleString(),
+                    })}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -467,8 +625,100 @@ export default function BroadcastDetailPage() {
         )}
       </div>
 
-      {/* Active delivery notice or Resume / retry (issue #472) */}
-      {isActivelyDelivering ? (
+      {/* Scheduled / Draft / Active delivery / Resume banners */}
+      {broadcast.status === 'scheduled' && broadcast.scheduled_at ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/30 bg-blue-500/5 p-4">
+          <div className="text-sm">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-blue-400" />
+              <p className="font-medium text-foreground">
+                {t('scheduledBannerTitle', {
+                  dateTime: new Date(broadcast.scheduled_at).toLocaleString(),
+                })}
+              </p>
+            </div>
+            <p className="mt-0.5 text-muted-foreground">
+              {broadcast.scheduled_timezone
+                ? t('scheduledBannerHintWithTz', {
+                    count: pendingCount,
+                    timezone: broadcast.scheduled_timezone,
+                  })
+                : t('scheduledBannerHint', { count: pendingCount })}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleSendScheduledNow}
+              disabled={scheduleAction !== null}
+            >
+              {scheduleAction === 'send_now' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              {t('sendNow')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openRescheduleDialog}
+              disabled={scheduleAction !== null}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              {t('reschedule')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCancelSchedule}
+              disabled={scheduleAction !== null}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              {scheduleAction === 'cancel' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5" />
+              )}
+              {t('cancelSchedule')}
+            </Button>
+          </div>
+        </div>
+      ) : broadcast.status === 'draft' && pendingCount > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="text-sm">
+            <p className="font-medium text-foreground">{t('draftBannerTitle')}</p>
+            <p className="mt-0.5 text-muted-foreground">
+              {t('draftBannerHint', { count: pendingCount })}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleSendScheduledNow}
+              disabled={scheduleAction !== null}
+            >
+              {scheduleAction === 'send_now' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              {t('sendNow')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openRescheduleDialog}
+              disabled={scheduleAction !== null}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              {t('scheduleSend')}
+            </Button>
+          </div>
+        </div>
+      ) : isActivelyDelivering ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
           <div className="text-sm">
             <div className="flex items-center gap-2">
@@ -484,7 +734,7 @@ export default function BroadcastDetailPage() {
             </Button>
           </div>
         </div>
-      ) : (pendingCount > 0 || retryableCount > 0) ? (
+      ) : broadcast.status !== 'draft' && (pendingCount > 0 || retryableCount > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
           <div className="text-sm">
             <p className="font-medium text-foreground">
@@ -740,6 +990,53 @@ export default function BroadcastDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Reschedule / Schedule Dialog */}
+      <Dialog open={showRescheduleDialog} onOpenChange={setShowRescheduleDialog}>
+        <DialogContent className="border-border bg-popover sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-popover-foreground">
+              {broadcast.status === 'scheduled'
+                ? t('rescheduleDialogTitle')
+                : t('scheduleDialogTitle')}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t('rescheduleDialogDesc')}
+            </DialogDescription>
+          </DialogHeader>
+          <ScheduleDateTimePicker
+            date={rescheduleDate}
+            time={rescheduleTime}
+            onDateChange={setRescheduleDate}
+            onTimeChange={setRescheduleTime}
+            disabled={scheduleAction === 'reschedule'}
+          />
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowRescheduleDialog(false)}
+              disabled={scheduleAction === 'reschedule'}
+              className="border-border text-muted-foreground"
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              onClick={handleReschedule}
+              disabled={!isRescheduleValid || scheduleAction === 'reschedule'}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              {scheduleAction === 'reschedule' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CalendarClock className="h-4 w-4" />
+              )}
+              {broadcast.status === 'scheduled'
+                ? t('saveReschedule')
+                : t('confirmSchedule')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

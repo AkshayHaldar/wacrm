@@ -844,7 +844,25 @@
       "toastResumeStartedCapped": "{count}명에게 백그라운드로 발송 중입니다. 나머지 {remaining}명은 한 번 더 실행해야 합니다.",
       "toastResumeFailed": "이어서 발송할 수 없습니다: {error}",
       "unknownError": "알 수 없는 오류",
-      "unknownContact": "알 수 없음"
+      "unknownContact": "알 수 없음",
+      "scheduledFor": "{dateTime} 예약됨",
+      "scheduledBannerTitle": "{dateTime}에 발송 예약됨",
+      "scheduledBannerHint": "수신자 {count}명이 대기 중입니다. 예약된 시간에 자동으로 발송이 시작됩니다.",
+      "scheduledBannerHintWithTz": "수신자 {count}명이 대기 중입니다 ({timezone}). 예약된 시간에 자동으로 발송이 시작됩니다.",
+      "draftBannerTitle": "준비된 수신자와 함께 초안으로 저장됨",
+      "draftBannerHint": "수신자 {count}명이 준비되었습니다. 발송 시간을 예약하거나 지금 바로 전송하세요.",
+      "sendNow": "지금 보내기",
+      "reschedule": "일정 변경",
+      "scheduleSend": "예약하기",
+      "cancelSchedule": "예약 취소",
+      "rescheduleDialogTitle": "브로드캐스트 일정 변경",
+      "scheduleDialogTitle": "브로드캐스트 예약",
+      "rescheduleDialogDesc": "자동 발송을 위한 미래의 날짜와 시간을 선택하세요.",
+      "saveReschedule": "예약 저장",
+      "confirmSchedule": "브로드캐스트 예약",
+      "toastRescheduled": "브로드캐스트가 {dateTime}(으)로 다시 예약되었습니다.",
+      "toastScheduleCancelled": "예약이 취소되어 브로드캐스트가 초안으로 이동되었습니다.",
+      "toastScheduleActionFailed": "예약 작업 실패: {error}"
     },
     "new": {
       "title": "새 브로드캐스트",
@@ -860,6 +878,7 @@
       "toastNotLinked": "프로필이 계정에 연결되어 있지 않습니다.",
       "toastFailedDraft": "초안 저장 실패: {error}",
       "toastDraftSaved": "초안이 저장되었습니다",
+      "toastScheduled": "브로드캐스트가 {dateTime}에 예약되었습니다",
       "broadcastFailed": "브로드캐스트 실패"
     },
     "wizard": {
@@ -981,7 +1000,20 @@
         "estimatedReach": "예상 도달 수",
         "language": "언어",
         "confirmTitle": "브로드캐스트 확인",
-        "confirmDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 이 브로드캐스트를 보내려고 합니다. 이 작업은 되돌릴 수 없습니다."
+        "confirmDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 이 브로드캐스트를 보내려고 합니다. 이 작업은 되돌릴 수 없습니다.",
+        "deliveryTiming": "발송 시점",
+        "modeNowTitle": "즉시 전송",
+        "modeNowDesc": "대상에게 바로 발송을 시작합니다.",
+        "modeScheduleTitle": "나중에 예약 전송",
+        "modeScheduleDesc": "자동 발송을 위한 날짜와 시간을 선택하세요.",
+        "scheduleDateLabel": "날짜",
+        "scheduleTimeLabel": "시간",
+        "timezoneLabel": "시간대: {timezone}",
+        "scheduleFutureRequired": "미래의 날짜와 시간을 선택하세요.",
+        "scheduling": "예약 중...",
+        "scheduleBroadcast": "브로드캐스트 예약",
+        "confirmScheduleTitle": "예약 브로드캐스트 확인",
+        "confirmScheduleDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 <b>{dateTime}</b>에 발송하도록 이 브로드캐스트를 예약합니다."
       }
     },
     "sending": {
@@ -996,6 +1028,7 @@
       "fetchRecipientsFailed": "브로드캐스트 수신자를 가져오지 못했습니다",
       "apiRequestFailed": "브로드캐스트 API 요청 실패",
       "noPhoneOnContact": "연락처에 전화번호가 없습니다",
+      "invalidScheduleTime": "예약 시간은 미래의 유효한 날짜와 시간이어야 합니다.",
       "unknownError": "알 수 없는 오류"
     }
   },
