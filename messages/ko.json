@@ -862,7 +862,14 @@
       "confirmSchedule": "브로드캐스트 예약",
       "toastRescheduled": "브로드캐스트가 {dateTime}(으)로 다시 예약되었습니다.",
       "toastScheduleCancelled": "예약이 취소되어 브로드캐스트가 초안으로 이동되었습니다.",
-      "toastScheduleActionFailed": "예약 작업 실패: {error}"
+      "toastScheduleActionFailed": "예약 작업 실패: {error}",
+      "stopSending": "전송 중지",
+      "stopping": "중지 중...",
+      "toastStopped": "전송이 중지되었습니다. 아직 보내지 않은 수신자는 대기 상태로 남았습니다.",
+      "toastStopFailed": "전송을 중지할 수 없습니다: {error}",
+      "confirmResumeTitle": "전송 확인",
+      "confirmResumePendingDesc": "\"{template}\" 템플릿으로 대기 중인 수신자 {count}명에게 전송합니다.",
+      "confirmResumeFailedDesc": "\"{template}\" 템플릿으로 실패한 수신자 {count}명에게 다시 전송합니다."
     },
     "new": {
       "title": "새 브로드캐스트",

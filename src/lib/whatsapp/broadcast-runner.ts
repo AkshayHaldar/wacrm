@@ -47,6 +47,11 @@ export async function runBroadcastPass(
     while (currentPlan && currentPlan.planned.length > 0) {
       const result = await deliverBroadcast(admin, currentPlan);
 
+      if (result.cancelled) {
+        console.log(`${logPrefix} Broadcast ${broadcastId} stopped/deleted mid-pass.`);
+        break;
+      }
+
       if (result.circuitBreakerTripped) {
         console.warn(
           `${logPrefix} Broadcast ${broadcastId} halted by safety circuit breaker: ${result.circuitBreakerReason}`

@@ -188,6 +188,10 @@ export default function BroadcastDetailPage() {
   const [resumingScope, setResumingScope] = useState<
     'pending' | 'failed' | null
   >(null);
+  const [confirmResumeScope, setConfirmResumeScope] = useState<
+    'pending' | 'failed' | null
+  >(null);
+  const [stopping, setStopping] = useState(false);
   const [scheduleAction, setScheduleAction] = useState<
     'send_now' | 'reschedule' | 'cancel' | null
   >(null);
@@ -473,6 +477,34 @@ export default function BroadcastDetailPage() {
     }
   }
 
+  async function handleStopSending() {
+    setStopping(true);
+    try {
+      const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/stop`, {
+        method: 'POST',
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(
+          t('toastStopFailed', {
+            error: payload?.error || `HTTP ${res.status}`,
+          }),
+        );
+        return;
+      }
+      toast.success(t('toastStopped'));
+      await fetchData();
+    } catch (err) {
+      toast.error(
+        t('toastStopFailed', {
+          error: err instanceof Error ? err.message : t('unknownError'),
+        }),
+      );
+    } finally {
+      setStopping(false);
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true);
     const supabase = createClient();
@@ -610,10 +642,10 @@ export default function BroadcastDetailPage() {
           <Button
             variant="outline"
             size="sm"
-            disabled={broadcast.status === 'sending'}
+            disabled={isActivelyDelivering}
             onClick={() => setConfirmDelete(true)}
             title={
-              broadcast.status === 'sending'
+              isActivelyDelivering
                 ? t('cannotDeleteSending')
                 : t('deleteHover')
             }
@@ -732,6 +764,19 @@ export default function BroadcastDetailPage() {
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {t('deliveringButton')}
             </Button>
+            <Button
+              size="sm"
+              onClick={handleStopSending}
+              disabled={stopping}
+              className="bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {stopping ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5" />
+              )}
+              {stopping ? t('stopping') : t('stopSending')}
+            </Button>
           </div>
         </div>
       ) : broadcast.status !== 'draft' && (pendingCount > 0 || retryableCount > 0) ? (
@@ -750,7 +795,7 @@ export default function BroadcastDetailPage() {
             {pendingCount > 0 && (
               <Button
                 size="sm"
-                onClick={() => handleResume('pending')}
+                onClick={() => setConfirmResumeScope('pending')}
                 disabled={resumingScope !== null}
               >
                 {resumingScope === 'pending' ? (
@@ -765,7 +810,7 @@ export default function BroadcastDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => handleResume('failed')}
+                onClick={() => setConfirmResumeScope('failed')}
                 disabled={resumingScope !== null}
                 className="border-border text-muted-foreground hover:bg-muted"
               >
@@ -1033,6 +1078,55 @@ export default function BroadcastDetailPage() {
               {broadcast.status === 'scheduled'
                 ? t('saveReschedule')
                 : t('confirmSchedule')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Resume / Retry Dialog */}
+      <Dialog
+        open={confirmResumeScope !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmResumeScope(null);
+        }}
+      >
+        <DialogContent className="border-border bg-popover sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-popover-foreground">
+              {t('confirmResumeTitle')}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {confirmResumeScope === 'failed'
+                ? t('confirmResumeFailedDesc', {
+                    count: retryableCount,
+                    template: broadcast.template_name,
+                  })
+                : t('confirmResumePendingDesc', {
+                    count: pendingCount,
+                    template: broadcast.template_name,
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setConfirmResumeScope(null)}
+              className="border-border text-muted-foreground"
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              onClick={() => {
+                const scope = confirmResumeScope;
+                setConfirmResumeScope(null);
+                if (scope) handleResume(scope);
+              }}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              <PlayCircle className="h-4 w-4" />
+              {confirmResumeScope === 'failed'
+                ? t('retryFailed', { count: retryableCount })
+                : t('resumePending', { count: pendingCount })}
             </Button>
           </DialogFooter>
         </DialogContent>

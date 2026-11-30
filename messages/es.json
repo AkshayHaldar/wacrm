@@ -862,7 +862,14 @@
       "confirmSchedule": "Programar difusión",
       "toastRescheduled": "Difusión reprogramada para {dateTime}.",
       "toastScheduleCancelled": "Programación cancelada. La difusión volvió a borradores.",
-      "toastScheduleActionFailed": "Error en la programación: {error}"
+      "toastScheduleActionFailed": "Error en la programación: {error}",
+      "stopSending": "Detener envío",
+      "stopping": "Deteniendo...",
+      "toastStopped": "Envío detenido. Los destinatarios sin enviar quedaron pendientes.",
+      "toastStopFailed": "No se pudo detener el envío: {error}",
+      "confirmResumeTitle": "Confirmar envío",
+      "confirmResumePendingDesc": "Estás a punto de enviar a {count} destinatarios pendientes usando la plantilla \"{template}\".",
+      "confirmResumeFailedDesc": "Estás a punto de reintentar {count} destinatarios fallidos usando la plantilla \"{template}\"."
     },
     "new": {
       "title": "Nueva difusión",

@@ -274,6 +274,8 @@ export interface DeliverBroadcastOptions {
   circuitBreakerThreshold?: number;
   /** Minimum processed sends before circuit breaker evaluates. Defaults to 30. */
   circuitBreakerMinSamples?: number;
+  /** Minimum interval (ms) between DB cancellation checks. Defaults to 1000. */
+  statusCheckIntervalMs?: number;
 }
 
 export interface DeliverBroadcastResult {
@@ -282,6 +284,7 @@ export interface DeliverBroadcastResult {
   failedCount: number;
   circuitBreakerTripped: boolean;
   circuitBreakerReason?: string;
+  cancelled: boolean;
 }
 
 /**
@@ -309,19 +312,56 @@ export async function deliverBroadcast(
   const concurrency = Math.max(1, Math.min(options.concurrency ?? 8, 20));
   const circuitBreakerThreshold = options.circuitBreakerThreshold ?? 0.4;
   const circuitBreakerMinSamples = options.circuitBreakerMinSamples ?? 30;
+  const statusCheckIntervalMs = options.statusCheckIntervalMs ?? 1000;
 
   let totalProcessed = 0;
   let sentCount = 0;
   let failedCount = 0;
   let circuitBreakerTripped = false;
   let circuitBreakerReason: string | undefined;
+  let cancelled = false;
+  let lastStatusCheckAt = 0;
+  let statusCheckInFlight: Promise<boolean> | null = null;
+
+  async function isBroadcastCancelled(): Promise<boolean> {
+    if (cancelled) return true;
+    const now = Date.now();
+    if (now - lastStatusCheckAt < statusCheckIntervalMs) {
+      return statusCheckInFlight ? await statusCheckInFlight : false;
+    }
+    if (!statusCheckInFlight) {
+      lastStatusCheckAt = now;
+      statusCheckInFlight = (async () => {
+        try {
+          const { data, error } = await db
+            .from('broadcasts')
+            .select('status')
+            .eq('id', plan.broadcastId);
+          if (
+            !error &&
+            Array.isArray(data) &&
+            (data.length === 0 || (data[0] as { status?: string })?.status !== 'sending')
+          ) {
+            cancelled = true;
+          }
+        } catch {
+          // Best-effort check; never fail delivery on transient read error
+        } finally {
+          statusCheckInFlight = null;
+        }
+        return cancelled;
+      })();
+    }
+    return await statusCheckInFlight;
+  }
 
   let currentIndex = 0;
   const total = plan.planned.length;
 
   async function worker() {
     while (currentIndex < total) {
-      if (circuitBreakerTripped) break;
+      if (circuitBreakerTripped || cancelled) break;
+      if (await isBroadcastCancelled()) break;
 
       const idx = currentIndex++;
       if (idx >= total) break;
@@ -415,7 +455,9 @@ export async function deliverBroadcast(
   const workers = Array.from({ length: workerCount }, () => worker());
   await Promise.all(workers);
 
-  await finalizeBroadcastStatus(db, plan.broadcastId);
+  if (!cancelled) {
+    await finalizeBroadcastStatus(db, plan.broadcastId);
+  }
 
   return {
     totalProcessed,
@@ -423,6 +465,7 @@ export async function deliverBroadcast(
     failedCount,
     circuitBreakerTripped,
     circuitBreakerReason,
+    cancelled,
   };
 }
 
