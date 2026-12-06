@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { BroadcastError, type BroadcastPlan } from '@/lib/whatsapp/broadcast-core';
+import { evaluateRetryEligibility } from '@/lib/whatsapp/broadcast-failures';
 import { chunk } from '@/lib/supabase/paged-query';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
@@ -114,18 +115,35 @@ export interface ResumePlan {
    * they stop blocking the broadcast's terminal status.
    */
   unsendable: number;
+  /** Failed rows skipped because they are permanently undeliverable ([131026]). */
+  skippedUndeliverable: number;
+  /** Failed rows skipped because they are within the 72h [131049] cooldown. */
+  skippedCooldown: number;
+}
+
+interface RecipientContactJoin {
+  phone?: string | null;
+  whatsapp_undeliverable?: boolean | null;
+  marketing_cooldown_until?: string | null;
 }
 
 interface RecipientRow {
   id: string;
+  status?: string | null;
+  error_message?: string | null;
+  sent_at?: string | null;
+  created_at?: string | null;
   template_params: unknown;
-  contact: { phone?: string | null } | { phone?: string | null }[] | null;
+  contact: RecipientContactJoin | RecipientContactJoin[] | null;
 }
 
 /** Supabase renders an embedded to-one join as an object or a 1-array. */
+function joinedContact(row: RecipientRow): RecipientContactJoin | null {
+  return Array.isArray(row.contact) ? (row.contact[0] ?? null) : row.contact;
+}
+
 function contactPhone(row: RecipientRow): string | null {
-  const c = Array.isArray(row.contact) ? row.contact[0] : row.contact;
-  return c?.phone ?? null;
+  return joinedContact(row)?.phone ?? null;
 }
 
 /**
@@ -163,7 +181,10 @@ export async function planBroadcastResume(
     error: recError,
   } = await db
     .from('broadcast_recipients')
-    .select('id, template_params, contact:contacts(phone)', { count: 'exact' })
+    .select(
+      'id, status, error_message, sent_at, created_at, template_params, contact:contacts(phone, whatsapp_undeliverable, marketing_cooldown_until)',
+      { count: 'exact' }
+    )
     .eq('broadcast_id', broadcastId)
     .in('status', statuses)
     // Oldest first, so repeated capped passes chew through the backlog
@@ -178,17 +199,63 @@ export async function planBroadcastResume(
   }
 
   const rows = (rawRows ?? []) as RecipientRow[];
+  const now = new Date();
 
   // A recipient whose contact has no usable phone can never send. Stamp
   // it failed now: leaving it 'pending' would keep the broadcast in
   // 'sending' forever, which is the very symptom being fixed.
   const sendable: RecipientRow[] = [];
   const unsendable: string[] = [];
+  const suppressedPending: { id: string; reason: string }[] = [];
+  let skippedUndeliverable = 0;
+  let skippedCooldown = 0;
+
   for (const row of rows) {
     const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
-    if (isValidE164(sanitized)) sendable.push(row);
-    else unsendable.push(row.id);
+    if (!isValidE164(sanitized)) {
+      unsendable.push(row.id);
+      continue;
+    }
+
+    const rowStatus = row.status ?? (scope === 'failed' ? 'failed' : 'pending');
+    const eligibility = evaluateRetryEligibility(
+      {
+        status: rowStatus,
+        error_message: row.error_message,
+        sent_at: row.sent_at,
+        created_at: row.created_at,
+        contact: joinedContact(row),
+      },
+      now
+    );
+
+    if (!eligibility.retryable) {
+      if (
+        eligibility.reason === 'undeliverable_131026' ||
+        eligibility.reason === 'contact_undeliverable'
+      ) {
+        skippedUndeliverable++;
+        if (rowStatus === 'pending') {
+          suppressedPending.push({
+            id: row.id,
+            reason: '[131026] Skipped: contact previously marked undeliverable on WhatsApp',
+          });
+        }
+      } else {
+        skippedCooldown++;
+        if (rowStatus === 'pending') {
+          suppressedPending.push({
+            id: row.id,
+            reason: '[131049] Skipped: contact in 72h Meta marketing frequency-cap cooldown',
+          });
+        }
+      }
+      continue;
+    }
+
+    sendable.push(row);
   }
+
   for (const ids of chunk(unsendable)) {
     await db
       .from('broadcast_recipients')
@@ -198,19 +265,41 @@ export async function planBroadcastResume(
       })
       .in('id', ids);
   }
+  const suppressedByReason = new Map<string, string[]>();
+  for (const item of suppressedPending) {
+    const list = suppressedByReason.get(item.reason) ?? [];
+    list.push(item.id);
+    suppressedByReason.set(item.reason, list);
+  }
+  for (const [reason, reasonIds] of suppressedByReason) {
+    for (const ids of chunk(reasonIds)) {
+      await db
+        .from('broadcast_recipients')
+        .update({
+          status: 'failed',
+          error_message: reason,
+        })
+        .in('id', ids);
+    }
+  }
 
   const slice = sendable.slice(0, RESUME_MAX_PER_REQUEST);
   const unloaded = Math.max(0, (inScopeCount ?? rows.length) - rows.length);
   const remaining = sendable.length - slice.length + unloaded;
 
   if (slice.length === 0) {
-    throw new BroadcastError(
-      'nothing_to_resume',
+    let nothingMessage =
       scope === 'failed'
         ? 'This broadcast has no failed recipients to retry'
-        : 'This broadcast has no recipients left to send',
-      400
-    );
+        : 'This broadcast has no recipients left to send';
+    if (skippedUndeliverable > 0 && skippedCooldown > 0) {
+      nothingMessage = `No retryable recipients: ${skippedUndeliverable} permanently undeliverable [131026] and ${skippedCooldown} in 72h marketing frequency-cap cooldown [131049].`;
+    } else if (skippedUndeliverable > 0) {
+      nothingMessage = `No retryable recipients: ${skippedUndeliverable} permanently undeliverable [131026] cannot be retried.`;
+    } else if (skippedCooldown > 0) {
+      nothingMessage = `No retryable recipients: ${skippedCooldown} hit Meta's [131049] marketing cap and are in a 72-hour cooldown.`;
+    }
+    throw new BroadcastError('nothing_to_resume', nothingMessage, 400);
   }
 
   const { data: config, error: configError } = await db
@@ -271,7 +360,13 @@ export async function planBroadcastResume(
     rejected: 0,
   };
 
-  return { plan, remaining, unsendable: unsendable.length };
+  return {
+    plan,
+    remaining,
+    unsendable: unsendable.length,
+    skippedUndeliverable,
+    skippedCooldown,
+  };
 }
 
 /**

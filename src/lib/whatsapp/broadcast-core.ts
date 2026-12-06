@@ -274,8 +274,14 @@ export interface DeliverBroadcastOptions {
   circuitBreakerThreshold?: number;
   /** Minimum processed sends before circuit breaker evaluates. Defaults to 30. */
   circuitBreakerMinSamples?: number;
-  /** Minimum interval (ms) between DB cancellation checks. Defaults to 1000. */
+  /** Minimum interval (ms) between DB cancellation/health checks. Defaults to 1000. */
   statusCheckIntervalMs?: number;
+  /**
+   * Optional per-worker delay (ms) between sends to avoid bursting thousands
+   * of marketing messages faster than Meta delivery webhooks arrive.
+   * Defaults to 50ms when total > 20, else 0ms.
+   */
+  pacingDelayMs?: number;
 }
 
 export interface DeliverBroadcastResult {
@@ -309,10 +315,12 @@ export async function deliverBroadcast(
   plan: BroadcastPlan,
   options: DeliverBroadcastOptions = {}
 ): Promise<DeliverBroadcastResult> {
+  const total = plan.planned.length;
   const concurrency = Math.max(1, Math.min(options.concurrency ?? 8, 20));
   const circuitBreakerThreshold = options.circuitBreakerThreshold ?? 0.4;
   const circuitBreakerMinSamples = options.circuitBreakerMinSamples ?? 30;
   const statusCheckIntervalMs = options.statusCheckIntervalMs ?? 1000;
+  const pacingDelayMs = options.pacingDelayMs ?? (total > 20 ? 50 : 0);
 
   let totalProcessed = 0;
   let sentCount = 0;
@@ -322,9 +330,10 @@ export async function deliverBroadcast(
   let cancelled = false;
   let lastStatusCheckAt = 0;
   let statusCheckInFlight: Promise<boolean> | null = null;
+  let minDbFailed: number | null = null;
 
   async function isBroadcastCancelled(): Promise<boolean> {
-    if (cancelled) return true;
+    if (cancelled || circuitBreakerTripped) return true;
     const now = Date.now();
     if (now - lastStatusCheckAt < statusCheckIntervalMs) {
       return statusCheckInFlight ? await statusCheckInFlight : false;
@@ -335,28 +344,55 @@ export async function deliverBroadcast(
         try {
           const { data, error } = await db
             .from('broadcasts')
-            .select('status')
+            .select('status, sent_count, failed_count')
             .eq('id', plan.broadcastId);
-          if (
-            !error &&
-            Array.isArray(data) &&
-            (data.length === 0 || (data[0] as { status?: string })?.status !== 'sending')
-          ) {
-            cancelled = true;
+          if (!error && Array.isArray(data)) {
+            const row = data[0] as
+              | { status?: string; sent_count?: number; failed_count?: number }
+              | undefined;
+            if (!row || row.status !== 'sending') {
+              cancelled = true;
+            } else if (typeof row.failed_count === 'number') {
+              if (minDbFailed === null || row.failed_count < minDbFailed) {
+                minDbFailed = row.failed_count;
+              }
+              const asyncOrSyncFailed = Math.max(
+                failedCount,
+                row.failed_count - minDbFailed
+              );
+              const observedProcessed = Math.max(
+                totalProcessed,
+                sentCount + asyncOrSyncFailed
+              );
+              if (
+                !circuitBreakerTripped &&
+                observedProcessed >= circuitBreakerMinSamples
+              ) {
+                const failureRate = asyncOrSyncFailed / observedProcessed;
+                if (failureRate >= circuitBreakerThreshold) {
+                  circuitBreakerTripped = true;
+                  circuitBreakerReason = `High failure rate (${Math.round(
+                    failureRate * 100
+                  )}% across ${observedProcessed} sends, including Meta webhook rejections). Halted to protect Meta phone number quality score.`;
+                  console.warn(
+                    `[broadcast-core] Circuit breaker tripped on broadcast ${plan.broadcastId}: ${circuitBreakerReason}`
+                  );
+                }
+              }
+            }
           }
         } catch {
           // Best-effort check; never fail delivery on transient read error
         } finally {
           statusCheckInFlight = null;
         }
-        return cancelled;
+        return cancelled || circuitBreakerTripped;
       })();
     }
     return await statusCheckInFlight;
   }
 
   let currentIndex = 0;
-  const total = plan.planned.length;
 
   async function worker() {
     while (currentIndex < total) {
@@ -447,6 +483,10 @@ export async function deliverBroadcast(
             `[broadcast-core] Circuit breaker tripped on broadcast ${plan.broadcastId}: ${circuitBreakerReason}`
           );
         }
+      }
+
+      if (pacingDelayMs > 0 && currentIndex < total && !circuitBreakerTripped && !cancelled) {
+        await new Promise((resolve) => setTimeout(resolve, pacingDelayMs));
       }
     }
   }

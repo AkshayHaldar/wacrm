@@ -133,6 +133,22 @@ BEGIN
       'idx_automation_pending_awaiting_reply is missing — migration 045 did not apply';
   END IF;
 
+  -- 049 adds per-contact WhatsApp delivery health columns so 131026 / 131049
+  -- suppressions persist across broadcasts.
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'contacts'
+      AND column_name IN (
+        'whatsapp_undeliverable',
+        'whatsapp_undeliverable_reason',
+        'whatsapp_undeliverable_at',
+        'marketing_cooldown_until'
+      )
+  ) <> 4 THEN
+    RAISE EXCEPTION
+      'contacts WhatsApp health columns are missing — migration 049 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

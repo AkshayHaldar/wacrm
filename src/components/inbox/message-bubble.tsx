@@ -71,6 +71,17 @@ function failureReason(message: Message): string | null {
     : message.error_title;
 }
 
+function failureGuidance(
+  message: Message,
+  t: ReturnType<typeof useTranslations>,
+): string | null {
+  if (message.status !== "failed") return null;
+  if (message.error_code === 131049) return t("guidance131049");
+  if (message.error_code === 131026) return t("guidance131026");
+  if (message.error_code === 131047) return t("guidance131047");
+  return null;
+}
+
 function StatusIcon({
   status,
   title,
@@ -270,6 +281,7 @@ export function MessageBubble({
   const isAgent = message.sender_type === "agent" || message.sender_type === "bot";
   const time = format(new Date(message.created_at), "HH:mm");
   const failure = isAgent ? failureReason(message) : null;
+  const guidance = isAgent ? failureGuidance(message, t) : null;
 
   // Row alignment + width cap are owned by <MessageActions> so its hover
   // group matches the bubble's content area, not the full row.
@@ -341,6 +353,11 @@ export function MessageBubble({
           title={failure}
         >
           {t("notDelivered")}: {failure}
+        </p>
+      )}
+      {guidance && (
+        <p className="mt-0.5 max-w-xs px-1 text-[10px] leading-tight text-amber-400/90">
+          {guidance}
         </p>
       )}
       {reactions && reactions.length > 0 && onToggleReaction && (

@@ -409,4 +409,70 @@ describe('deliverBroadcast concurrency and safety', () => {
     expect(result.cancelled).toBe(true);
     expect(result.totalProcessed).toBeLessThan(10);
   });
+
+  it('trips the circuit breaker on asynchronous webhook failed_count', async () => {
+    let sentSends = 0;
+    const db = {
+      from(table: string) {
+        const query: Record<string, unknown> = {
+          select: () => query,
+          eq: () => query,
+          update: () => {
+            if (table === 'broadcast_recipients') {
+              sentSends++;
+            }
+            return query;
+          },
+          then: (resolve: (r: unknown) => unknown) => {
+            if (table === 'broadcasts') {
+              // Simulate Meta sending async 131049/131026 webhooks once 5 are sent.
+              const asyncFailed = sentSends >= 5 ? sentSends : 0;
+              return resolve({
+                data: [
+                  {
+                    status: 'sending',
+                    sent_count: sentSends - asyncFailed,
+                    failed_count: asyncFailed,
+                  },
+                ],
+                error: null,
+              });
+            }
+            return resolve({ count: 0, error: null });
+          },
+        };
+        return query;
+      },
+    } as unknown as SupabaseClient;
+
+    const planned = Array.from({ length: 12 }, (_, i) => ({
+      recipientRowId: `r-${i}`,
+      phone: `+1415555000${i}`,
+      params: [],
+    }));
+
+    const result = await deliverBroadcast(
+      db,
+      {
+        broadcastId: 'bc-async-cb',
+        templateName: 'promo',
+        templateLanguage: 'en',
+        phoneNumberId: 'pn-1',
+        accessToken: 'tok-1',
+        templateRow: null,
+        rejected: 0,
+        planned,
+      },
+      {
+        concurrency: 1,
+        circuitBreakerMinSamples: 5,
+        circuitBreakerThreshold: 0.4,
+        statusCheckIntervalMs: 0,
+      }
+    );
+
+    expect(result.circuitBreakerTripped).toBe(true);
+    expect(result.circuitBreakerReason).toContain('Meta webhook rejections');
+    expect(result.totalProcessed).toBeLessThan(12);
+  });
 });

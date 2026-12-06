@@ -136,6 +136,8 @@ export function dedupeByPhone<T extends { phone: string; name?: string }>(
         reason = `Too short (${cleanDigits.length} digits, min 8 required)`;
       } else if (!raw.trim().startsWith('+') && !defaultCountryCode) {
         reason = "Missing '+' and country code";
+      } else {
+        reason = `Invalid phone length or format (${cleanDigits.length} digits)`;
       }
       invalidDetails.push({
         phone: raw || '(empty)',

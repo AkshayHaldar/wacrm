@@ -414,4 +414,48 @@ describe('planBroadcastResume', () => {
     );
     expect(plan.templateRow?.language).toBe('en');
   });
+
+  it('skips [131026] undeliverable and fresh [131049] failures when retrying failed', async () => {
+    const recent = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const expiredCooldown = new Date(Date.now() - 80 * 60 * 60 * 1000).toISOString();
+    const result = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        recipients: [
+          {
+            id: 'r-undeliv',
+            status: 'failed',
+            error_message: '[131026] Message Undeliverable',
+            sent_at: expiredCooldown,
+            template_params: [],
+            contact: { phone: '+15551234567' },
+          },
+          {
+            id: 'r-cap-fresh',
+            status: 'failed',
+            error_message: '[131049] Meta Marketing Frequency Cap',
+            sent_at: recent,
+            template_params: [],
+            contact: { phone: '+15551234568' },
+          },
+          {
+            id: 'r-cap-old',
+            status: 'failed',
+            error_message: '[131049] Meta Marketing Frequency Cap',
+            sent_at: expiredCooldown,
+            template_params: [],
+            contact: { phone: '+15551234569' },
+          },
+        ],
+      }),
+      'acct-1',
+      'bc-1',
+      'failed'
+    );
+
+    expect(result.skippedUndeliverable).toBe(1);
+    expect(result.skippedCooldown).toBe(1);
+    expect(result.plan.planned.map((p) => p.recipientRowId)).toEqual(['r-cap-old']);
+  });
 });
