@@ -22,6 +22,7 @@ import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
+import { MARKETING_CAP_RETRY_COOLDOWN_MS } from '@/lib/whatsapp/broadcast-failures'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -466,7 +467,7 @@ async function handleStatusUpdate(status: {
 
   const { data: recipient, error: recFetchErr } = await supabaseAdmin()
     .from('broadcast_recipients')
-    .select('id, status')
+    .select('id, status, contact_id')
     .eq('whatsapp_message_id', status.id)
     .maybeSingle()
 
@@ -507,13 +508,16 @@ async function handleStatusUpdate(status: {
   //    the owning account for delivery.
   const { data: msgRow } = await supabaseAdmin()
     .from('messages')
-    .select('conversation_id, conversations(account_id)')
+    .select('conversation_id, conversations(account_id, contact_id)')
     .eq('message_id', status.id)
     .limit(1)
     .maybeSingle()
 
   if (msgRow) {
-    const conv = msgRow.conversations as { account_id: string } | null
+    const conv = msgRow.conversations as {
+      account_id: string
+      contact_id?: string | null
+    } | null
     const accountId = conv?.account_id
     if (accountId) {
       await dispatchWebhookEvent(
@@ -526,6 +530,48 @@ async function handleStatusUpdate(status: {
           status: status.status,
         }
       )
+    }
+  }
+
+  // 4) Persist per-contact WhatsApp delivery health (migration 049) so
+  //    permanent [131026] undeliverable numbers and [131049] frequency-capped
+  //    contacts are automatically shielded from subsequent broadcasts.
+  if (failure && (failure.code === 131026 || failure.code === 131049)) {
+    const convContactId = (
+      msgRow?.conversations as { contact_id?: string | null } | null
+    )?.contact_id
+    const contactId =
+      (recipient as { contact_id?: string | null } | null)?.contact_id ??
+      convContactId ??
+      null
+
+    if (contactId) {
+      const contactPatch: Record<string, unknown> =
+        failure.code === 131026
+          ? {
+              whatsapp_undeliverable: true,
+              whatsapp_undeliverable_reason:
+                `[${failure.code}] ${failure.title}` +
+                (failure.details ? `: ${failure.details}` : ''),
+              whatsapp_undeliverable_at: new Date().toISOString(),
+            }
+          : {
+              marketing_cooldown_until: new Date(
+                Date.now() + MARKETING_CAP_RETRY_COOLDOWN_MS
+              ).toISOString(),
+            }
+
+      const { error: contactHealthErr } = await supabaseAdmin()
+        .from('contacts')
+        .update(contactPatch)
+        .eq('id', contactId)
+
+      if (contactHealthErr) {
+        console.error(
+          'Error updating contact WhatsApp health:',
+          contactHealthErr
+        )
+      }
     }
   }
 }
@@ -688,6 +734,26 @@ async function processMessage(
   )
   if (!contactOutcome) return
   const contactRecord = contactOutcome.contact
+
+  // If this contact was previously flagged undeliverable (131026) or in a
+  // marketing cooldown (131049), an inbound message proves they are reachable
+  // and actively engaging on WhatsApp — restore eligibility.
+  if (
+    (contactRecord as { whatsapp_undeliverable?: boolean | null })
+      .whatsapp_undeliverable ||
+    (contactRecord as { marketing_cooldown_until?: string | null })
+      .marketing_cooldown_until
+  ) {
+    await supabaseAdmin()
+      .from('contacts')
+      .update({
+        whatsapp_undeliverable: false,
+        whatsapp_undeliverable_reason: null,
+        whatsapp_undeliverable_at: null,
+        marketing_cooldown_until: null,
+      })
+      .eq('id', contactRecord.id)
+  }
 
   // Find or create conversation
   const convResult = await findOrCreateConversation(

@@ -119,6 +119,18 @@ export interface Contact {
   email?: string;
   company?: string;
   avatar_url?: string;
+  /**
+   * True when Meta returned [131026] Message Undeliverable (not on WhatsApp,
+   * blocked, or invalid). Auto-excluded from broadcasts. Migration 049.
+   */
+  whatsapp_undeliverable?: boolean;
+  whatsapp_undeliverable_reason?: string | null;
+  whatsapp_undeliverable_at?: string | null;
+  /**
+   * Cooldown end timestamp after a Meta [131049] marketing frequency-cap
+   * rejection. Migration 049.
+   */
+  marketing_cooldown_until?: string | null;
   created_at: string;
   updated_at: string;
   /** Hydrated by queries that embed `contact_tags(tags(*))` (e.g. the

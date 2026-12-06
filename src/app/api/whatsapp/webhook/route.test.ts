@@ -39,7 +39,11 @@ const h = vi.hoisted(() => ({
     /** Patches applied to `messages` by a status webhook (#535). */
     messageUpdates: [] as Record<string, unknown>[],
     /** Row the status webhook's broadcast_recipients lookup resolves. */
-    broadcastRecipient: null as { id: string; status: string } | null,
+    broadcastRecipient: null as {
+      id: string
+      status: string
+      contact_id?: string | null
+    } | null,
     /** Patches applied to that broadcast_recipients row. */
     recipientUpdates: [] as Record<string, unknown>[],
   },
@@ -145,6 +149,8 @@ vi.mock('@supabase/supabase-js', () => ({
                     maybeSingle: () =>
                       Promise.resolve({ data: null, error: null }),
                   }),
+                  then: (resolve: (r: { error: null }) => unknown) =>
+                    Promise.resolve(resolve({ error: null })),
                 }),
               }
             },
@@ -1052,5 +1058,71 @@ describe('inbound webhook: automation waiting for a reply', () => {
     await runWebhook()
 
     expect(h.resumeAwaitingReply).not.toHaveBeenCalled()
+  })
+})
+
+describe('status webhook: contact health tracking (migration 049)', () => {
+  it('flags contact whatsapp_undeliverable=true on 131026 failure', async () => {
+    h.state.broadcastRecipient = {
+      id: 'rec-1',
+      status: 'sent',
+      contact_id: 'contact-bad',
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await runStatusWebhook({
+        id: 'wamid.OUT1',
+        status: 'failed',
+        timestamp: '1700000100',
+        recipient_id: '9114377762318',
+        errors: [
+          {
+            code: 131026,
+            title: 'Message undeliverable',
+            error_data: { details: 'Message Undeliverable.' },
+          },
+        ],
+      })
+    } finally {
+      warn.mockRestore()
+    }
+
+    expect(h.state.contactUpdates).toHaveLength(1)
+    expect(h.state.contactUpdates[0]).toMatchObject({
+      whatsapp_undeliverable: true,
+      whatsapp_undeliverable_reason: '[131026] Message undeliverable: Message Undeliverable.',
+    })
+  })
+
+  it('sets marketing_cooldown_until on 131049 failure', async () => {
+    h.state.broadcastRecipient = {
+      id: 'rec-2',
+      status: 'sent',
+      contact_id: 'contact-capped',
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await runStatusWebhook({
+        id: 'wamid.OUT2',
+        status: 'failed',
+        timestamp: '1700000100',
+        recipient_id: '919899970541',
+        errors: [
+          {
+            code: 131049,
+            title: 'This message was not delivered to maintain healthy ecosystem engagement.',
+          },
+        ],
+      })
+    } finally {
+      warn.mockRestore()
+    }
+
+    expect(h.state.contactUpdates).toHaveLength(1)
+    expect(h.state.contactUpdates[0]).toHaveProperty('marketing_cooldown_until')
+    const cooldownMs = new Date(
+      String(h.state.contactUpdates[0].marketing_cooldown_until)
+    ).getTime()
+    expect(cooldownMs).toBeGreaterThan(Date.now() + 70 * 60 * 60 * 1000)
   })
 })

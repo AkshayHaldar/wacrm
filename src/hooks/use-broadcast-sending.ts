@@ -58,9 +58,6 @@ interface UseBroadcastSendingReturn {
   progress: number;
 }
 
-/** `broadcast_recipients` inserts are independent of the send rate. */
-const INSERT_BATCH_SIZE = 200;
-
 /** contactId → (customFieldId → value). */
 type CustomValueIndex = Map<string, Map<string, string>>;
 
@@ -295,19 +292,34 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         throw new Error(t('noContactsForAudience'));
       }
 
-      // ── Step 2: Create broadcast row ──────────────────────────────
-      setProgress(10);
-      const { data: broadcast, error: broadcastError } = await supabase
-        .from('broadcasts')
-        .insert({
-          user_id: user.id,
-          account_id: accountId,
+      // ── Step 2 & 3: Prepare variables and persist broadcast + recipients atomically ──
+      setProgress(20);
+      const customValueIndex = await fetchCustomValueIndex(
+        supabase,
+        contacts.map((c) => c.id),
+      );
+      const recipientPayload = contacts.map((contact) => ({
+        contact_id: contact.id,
+        params: resolveVariables(
+          payload.variables,
+          contact,
+          customValueIndex.get(contact.id),
+        ),
+      }));
+
+      setProgress(40);
+      const createRes = await fetch('/api/whatsapp/broadcast/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           name: payload.name,
           template_name: payload.template.name,
           template_language: payload.template.language ?? 'en_US',
           template_variables: {
             ...payload.variables,
-            ...(payload.headerMediaUrl ? { headerMediaUrl: payload.headerMediaUrl } : {}),
+            ...(payload.headerMediaUrl
+              ? { headerMediaUrl: payload.headerMediaUrl }
+              : {}),
           },
           audience_filter: {
             type: payload.audience.type,
@@ -315,83 +327,21 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,
           },
-          status: isScheduled ? 'scheduled' : 'sending',
+          recipients: recipientPayload,
           scheduled_at: scheduledIso,
           scheduled_timezone: scheduledTimezone,
-          total_recipients: contacts.length,
-          sent_count: 0,
-          delivered_count: 0,
-          read_count: 0,
-          replied_count: 0,
-          failed_count: 0,
-        })
-        .select()
-        .single();
-
-      if (broadcastError || !broadcast) {
+        }),
+      });
+      const createJson = await createRes.json().catch(() => ({}));
+      if (!createRes.ok || !createJson?.broadcast_id) {
         throw new Error(
           t('createBroadcastFailed', {
-            error: broadcastError?.message ?? t('unknownErrorLower'),
+            error: createJson?.error ?? `HTTP ${createRes.status}`,
           }),
         );
       }
 
-      // ── Step 3: Insert recipient rows ─────────────────────────────
-      // Custom values are fetched BEFORE the insert so each row can
-      // carry its resolved template params. Those params are what makes
-      // the campaign resumable server-side (issue #472): the send loop
-      // below runs in this browser tab, and if the tab goes away the
-      // only record of what {{1}} should be for each contact is this
-      // column. Resolving once here also means the resume sends exactly
-      // what this pass would have.
-      setProgress(20);
-      const customValueIndex = await fetchCustomValueIndex(
-        supabase,
-        contacts.map((c) => c.id),
-      );
-      const paramsByContact = new Map(
-        contacts.map((contact) => [
-          contact.id,
-          resolveVariables(
-            payload.variables,
-            contact,
-            customValueIndex.get(contact.id),
-          ),
-        ]),
-      );
-      const recipientRows = contacts.map((contact) => ({
-        broadcast_id: broadcast.id,
-        contact_id: contact.id,
-        status: 'pending' as const,
-        template_params: paramsByContact.get(contact.id) ?? [],
-      }));
-
-      for (let i = 0; i < recipientRows.length; i += INSERT_BATCH_SIZE) {
-        const batch = recipientRows.slice(i, i + INSERT_BATCH_SIZE);
-        const { error: recipientError } = await supabase
-          .from('broadcast_recipients')
-          .insert(batch);
-        if (recipientError) {
-          // Previous impl logged and marched on — the broadcast then ran
-          // with an incomplete recipient set, so webhook status updates
-          // couldn't find some rows and the aggregate counts drifted.
-          // Flip the broadcast to failed so the user sees the problem
-          // immediately, then throw to abort the send loop.
-          await supabase
-            .from('broadcasts')
-            .update({
-              status: 'failed',
-              failed_count: contacts.length,
-            })
-            .eq('id', broadcast.id);
-          throw new Error(
-            t('insertRecipientBatchFailed', {
-              batch: i / INSERT_BATCH_SIZE + 1,
-              error: recipientError.message,
-            }),
-          );
-        }
-      }
+      const broadcastId = createJson.broadcast_id as string;
 
       // ── Step 4: Dispatch delivery immediately (unless scheduled) ────
       // Scheduled broadcasts remain 'scheduled' with frozen pending rows
@@ -399,14 +349,14 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       setProgress(60);
       if (!isScheduled) {
         try {
-          const res = await fetch(`/api/whatsapp/broadcast/${broadcast.id}/resume`, {
+          const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/resume`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ scope: 'pending' }),
           });
           if (!res.ok) {
-            const payload = await res.json().catch(() => ({}));
-            console.warn('[broadcast] Server delivery kickoff responded with error:', payload);
+            const errPayload = await res.json().catch(() => ({}));
+            console.warn('[broadcast] Server delivery kickoff responded with error:', errPayload);
           }
         } catch (err) {
           console.warn('[broadcast] Server delivery kickoff network error:', err);
@@ -414,7 +364,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       }
 
       setProgress(100);
-      return broadcast.id;
+      return broadcastId;
     } finally {
       setIsProcessing(false);
     }

@@ -82,7 +82,13 @@ export async function POST(
     }
     claimedId = id;
 
-    const { plan, remaining, unsendable } = await planBroadcastResume(
+    const {
+      plan,
+      remaining,
+      unsendable,
+      skippedUndeliverable,
+      skippedCooldown,
+    } = await planBroadcastResume(
       supabase,
       accountId,
       id,
@@ -114,6 +120,8 @@ export async function POST(
         remaining,
         // Recipients stamped failed up front for want of a phone number.
         unsendable,
+        skipped_undeliverable: skippedUndeliverable,
+        skipped_cooldown: skippedCooldown,
       },
       { status: 202 }
     );

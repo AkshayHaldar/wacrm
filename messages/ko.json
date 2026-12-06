@@ -276,6 +276,9 @@
       "aiBadge": "AI",
       "aiBadgeTitle": "AI 어시스턴트가 자동으로 전송함",
       "notDelivered": "전송 실패",
+      "guidance131049": "Meta의 마케팅 빈도 제한에 의해 차단되었습니다. 24~72시간 기다리거나, 고객이 먼저 메시지를 보내도록 요청하거나, 거래성 메시지인 경우 유틸리티 템플릿을 사용하세요.",
+      "guidance131026": "WhatsApp에 등록되지 않았거나 차단되었거나 잘못된 번호입니다. 다시 시도하기 전에 전화번호를 확인하세요.",
+      "guidance131047": "24시간 고객 서비스 창이 만료되었습니다. 승인된 템플릿을 보내 다시 대화를 시작하세요.",
       "download": "다운로드",
       "downloadFailed": "첨부파일을 다운로드할 수 없습니다",
       "viewImage": "이미지 보기",
@@ -869,7 +872,12 @@
       "toastStopFailed": "전송을 중지할 수 없습니다: {error}",
       "confirmResumeTitle": "전송 확인",
       "confirmResumePendingDesc": "\"{template}\" 템플릿으로 대기 중인 수신자 {count}명에게 전송합니다.",
-      "confirmResumeFailedDesc": "\"{template}\" 템플릿으로 실패한 수신자 {count}명에게 다시 전송합니다."
+      "confirmResumeFailedDesc": "\"{template}\" 템플릿으로 실패한 수신자 {count}명에게 다시 전송합니다.",
+      "missingRecipientsTitle": "불완전한 수신자 목록 ({total}명 중 {stored}명 저장됨)",
+      "missingRecipientsHint": "원래 수신자 중 {missing}명이 이 캠페인에 저장되지 않았습니다. 나머지 연락처에 보내려면 새 브로드캐스트를 만드세요.",
+      "retryProtectedTitle": "실패한 수신자는 즉시 재전송에서 보호됨",
+      "retryProtectedHint": "영구 전송 불가 [131026] {undeliverable}명, 72시간 마케팅 빈도 제한 대기 [131049] {cooldown}명.",
+      "retryExcludedHint": "재전송 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명."
     },
     "new": {
       "title": "새 브로드캐스트",

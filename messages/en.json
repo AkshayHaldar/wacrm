@@ -276,6 +276,9 @@
       "aiBadge": "AI",
       "aiBadgeTitle": "Sent automatically by the AI assistant",
       "notDelivered": "Not delivered",
+      "guidance131049": "Blocked by Meta's marketing frequency cap. Wait 24–72h, ask the customer to message you first, or send a Utility template if transactional.",
+      "guidance131026": "Number is not on WhatsApp, blocked messaging, or is invalid. Verify the phone number before trying again.",
+      "guidance131047": "The 24-hour customer service window expired. Send an approved template to re-engage.",
       "download": "Download",
       "downloadFailed": "Couldn't download the attachment",
       "viewImage": "View image",
@@ -869,7 +872,12 @@
       "toastStopFailed": "Could not stop delivery: {error}",
       "confirmResumeTitle": "Confirm Send",
       "confirmResumePendingDesc": "You are about to send {count} pending recipients using the \"{template}\" template.",
-      "confirmResumeFailedDesc": "You are about to retry {count} failed recipients using the \"{template}\" template."
+      "confirmResumeFailedDesc": "You are about to retry {count} failed recipients using the \"{template}\" template.",
+      "missingRecipientsTitle": "Incomplete recipient list ({stored} of {total} queued)",
+      "missingRecipientsHint": "{missing} contacts from the original count were never saved as recipient rows in this campaign. Create a new broadcast to reach the remaining contacts.",
+      "retryProtectedTitle": "Failed recipients are protected from immediate retry",
+      "retryProtectedHint": "{undeliverable} permanently undeliverable [131026] and {cooldown} in 72-hour marketing frequency-cap cooldown [131049].",
+      "retryExcludedHint": "Excluded from retry: {undeliverable} undeliverable [131026], {cooldown} in 72h [131049] cooldown."
     },
     "new": {
       "title": "New Broadcast",

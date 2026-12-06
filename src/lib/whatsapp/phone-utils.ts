@@ -181,6 +181,26 @@ export const POPULAR_COUNTRY_CODES: CountryCodeItem[] = [
   { code: '54', iso: 'AR', name: 'Argentina', flag: '🇦🇷', nationalLength: 10 },
 ];
 
+function matchesKnownNationalLength(digits: string, countryCode?: string): boolean {
+  // India (+91) strictly uses 10-digit subscriber numbers; 11-digit entries like
+  // +9114377762318 are always malformed and fail with Meta 131026.
+  if (digits.startsWith('91') && digits.slice(2).length !== 10) {
+    return false;
+  }
+
+  if (countryCode && digits.startsWith(countryCode)) {
+    const meta = POPULAR_COUNTRY_CODES.find((c) => c.code === countryCode);
+    if (meta?.nationalLength) {
+      const allowed = Array.isArray(meta.nationalLength)
+        ? meta.nationalLength
+        : [meta.nationalLength];
+      return allowed.includes(digits.slice(countryCode.length).length);
+    }
+  }
+
+  return true;
+}
+
 /**
  * Normalize a phone number to standard international E.164 format (with leading `+`).
  *
@@ -215,10 +235,17 @@ export function normalizeToInternationalPhone(
   const compact = str.replace(/[\s().-]/g, '');
   if (!compact) return null;
 
-  // 2. If it already has an explicit `+`, validate standard E.164
+  // Clean default country code to digits only (e.g. "+91" -> "91")
+  const cc = defaultCountryCode ? defaultCountryCode.replace(/\D/g, '') : '';
+
+  // 2. If it already has an explicit `+`, validate standard E.164 and country length
   if (compact.startsWith('+')) {
     const digits = compact.slice(1);
-    if (/^\d+$/.test(digits) && isValidE164(digits)) {
+    if (
+      /^\d+$/.test(digits) &&
+      isValidE164(digits) &&
+      matchesKnownNationalLength(digits, cc || undefined)
+    ) {
       return '+' + digits;
     }
     return null;
@@ -227,13 +254,14 @@ export function normalizeToInternationalPhone(
   // 3. International prefix "00" (e.g. "00919876543210")
   if (compact.startsWith('00') && compact.length > 2) {
     const digits = compact.slice(2);
-    if (/^\d+$/.test(digits) && isValidE164(digits)) {
+    if (
+      /^\d+$/.test(digits) &&
+      isValidE164(digits) &&
+      matchesKnownNationalLength(digits, cc || undefined)
+    ) {
       return '+' + digits;
     }
   }
-
-  // Clean default country code to digits only (e.g. "+91" -> "91")
-  const cc = defaultCountryCode ? defaultCountryCode.replace(/\D/g, '') : '';
 
   // If no default country code is provided, we do NOT guess national numbers
   // (preserves the issue #586 safety guarantee).
@@ -264,6 +292,8 @@ export function normalizeToInternationalPhone(
       if (nationalLengths.includes(remainder.length)) {
         return '+' + strippedTrunk;
       }
+      // Do not fall through to Case B and double-prepend the country code.
+      return null;
     } else {
       // Generic check: if remainder is a plausible national number (7-14 digits)
       if (remainder.length >= 7 && remainder.length <= 14 && isValidE164(strippedTrunk)) {
@@ -273,6 +303,9 @@ export function normalizeToInternationalPhone(
   }
 
   // Case B: The number is national format without the country code (e.g. "9876543210" or "09876543210")
+  if (nationalLengths && !nationalLengths.includes(strippedTrunk.length)) {
+    return null;
+  }
   const full = cc + strippedTrunk;
   if (isValidE164(full)) {
     return '+' + full;

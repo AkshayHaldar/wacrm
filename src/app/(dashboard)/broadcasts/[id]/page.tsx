@@ -63,6 +63,10 @@ import {
   getDefaultScheduleDate,
   toLocalDateAndTimeInputs,
 } from '@/lib/whatsapp/broadcast-schedule';
+import {
+  classifyRecipientFailure,
+  evaluateRetryEligibility,
+} from '@/lib/whatsapp/broadcast-failures';
 
 const DELIVERY_LOCK_STALE_MS = 30 * 60 * 1000;
 
@@ -258,24 +262,34 @@ export default function BroadcastDetailPage() {
     [recipients, statusFilter],
   );
 
+  const nowMs = useNow();
+
   const errorStats = useMemo(() => {
     let ecosystemLimits = 0;
     let undeliverable = 0;
     let other = 0;
+    let retryableFailed = 0;
+    let skippedUndeliverable = 0;
+    let skippedCooldown = 0;
+    const nowDate = new Date(nowMs);
 
     for (const r of recipients) {
-      if (r.status === 'failed' && r.error_message) {
-        const msg = r.error_message.toLowerCase();
-        if (
-          msg.includes('131049') ||
-          msg.includes('ecosystem') ||
-          msg.includes('marketing message')
+      if (r.status === 'failed') {
+        const category = classifyRecipientFailure(r.error_message);
+        if (category === 'ecosystem_cap') ecosystemLimits++;
+        else if (category === 'undeliverable') undeliverable++;
+        else other++;
+
+        const eligibility = evaluateRetryEligibility(r, nowDate);
+        if (eligibility.retryable) {
+          retryableFailed++;
+        } else if (
+          eligibility.reason === 'undeliverable_131026' ||
+          eligibility.reason === 'contact_undeliverable'
         ) {
-          ecosystemLimits++;
-        } else if (msg.includes('131026') || msg.includes('undeliverable')) {
-          undeliverable++;
+          skippedUndeliverable++;
         } else {
-          other++;
+          skippedCooldown++;
         }
       }
     }
@@ -284,8 +298,16 @@ export default function BroadcastDetailPage() {
       undeliverable,
       other,
       totalFailed: ecosystemLimits + undeliverable + other,
+      retryableFailed,
+      skippedUndeliverable,
+      skippedCooldown,
     };
-  }, [recipients]);
+  }, [recipients, nowMs]);
+
+  const actualPendingCount = useMemo(
+    () => recipients.filter((r) => r.status === 'pending').length,
+    [recipients],
+  );
 
   function handleExport() {
     if (!broadcast) return;
@@ -361,7 +383,6 @@ export default function BroadcastDetailPage() {
     }
   }
 
-  const nowMs = useNow();
   const rescheduleDateObj = useMemo(
     () => combineLocalDateAndTime(rescheduleDate, rescheduleTime),
     [rescheduleDate, rescheduleTime],
@@ -552,11 +573,14 @@ export default function BroadcastDetailPage() {
     new Date(broadcast.delivery_locked_at!).getTime() >
       nowMs - DELIVERY_LOCK_STALE_MS;
 
-  const pendingCount = Math.max(
+  const pendingCount = actualPendingCount;
+  const retryableCount = errorStats.retryableFailed;
+  const missingRecipientRows = Math.max(
     0,
-    broadcast.total_recipients - broadcast.sent_count - broadcast.failed_count,
+    broadcast.total_recipients - recipients.length,
   );
-  const retryableCount = broadcast.failed_count;
+  const nonRetryableCount =
+    errorStats.skippedUndeliverable + errorStats.skippedCooldown;
   // A campaign whose tab went away sits in 'sending' with recipients
   // still pending and nothing actively moving them. Name that state rather
   // than leaving a permanently pulsing "sending" badge.
@@ -656,6 +680,23 @@ export default function BroadcastDetailPage() {
           </Button>
         )}
       </div>
+
+      {missingRecipientRows > 0 && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <div>
+            <p className="font-medium text-foreground">
+              {t('missingRecipientsTitle', {
+                stored: recipients.length,
+                total: broadcast.total_recipients,
+              })}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              {t('missingRecipientsHint', { missing: missingRecipientRows })}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Scheduled / Draft / Active delivery / Resume banners */}
       {broadcast.status === 'scheduled' && broadcast.scheduled_at ? (
@@ -779,17 +820,35 @@ export default function BroadcastDetailPage() {
             </Button>
           </div>
         </div>
-      ) : broadcast.status !== 'draft' && (pendingCount > 0 || retryableCount > 0) ? (
+      ) : broadcast.status !== 'draft' &&
+        (pendingCount > 0 || retryableCount > 0 || nonRetryableCount > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
           <div className="text-sm">
             <p className="font-medium text-foreground">
-              {isStalled ? t('resumeStalledTitle') : t('resumeTitle')}
+              {isStalled
+                ? t('resumeStalledTitle')
+                : retryableCount === 0 && pendingCount === 0
+                  ? t('retryProtectedTitle')
+                  : t('resumeTitle')}
             </p>
             <p className="mt-0.5 text-muted-foreground">
               {isStalled
                 ? t('resumeStalledHint', { count: pendingCount })
-                : t('resumeHint', { count: retryableCount })}
+                : retryableCount > 0
+                  ? t('resumeHint', { count: retryableCount })
+                  : t('retryProtectedHint', {
+                      undeliverable: errorStats.skippedUndeliverable,
+                      cooldown: errorStats.skippedCooldown,
+                    })}
             </p>
+            {retryableCount > 0 && nonRetryableCount > 0 && (
+              <p className="mt-1 text-xs text-amber-400">
+                {t('retryExcludedHint', {
+                  undeliverable: errorStats.skippedUndeliverable,
+                  cooldown: errorStats.skippedCooldown,
+                })}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {pendingCount > 0 && (

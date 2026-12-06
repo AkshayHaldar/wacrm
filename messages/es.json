@@ -276,6 +276,9 @@
       "aiBadge": "IA",
       "aiBadgeTitle": "Enviado automáticamente por el asistente de IA",
       "notDelivered": "No entregado",
+      "guidance131049": "Bloqueado por el límite de frecuencia de marketing de Meta. Espera 24–72h, pide al cliente que te escriba primero o usa una plantilla de Utilidad si es transaccional.",
+      "guidance131026": "El número no está en WhatsApp, bloqueó los mensajes o no es válido. Verifica el número antes de volver a intentarlo.",
+      "guidance131047": "La ventana de atención de 24 horas expiró. Envía una plantilla aprobada para volver a contactar.",
       "download": "Descargar",
       "downloadFailed": "No se pudo descargar el adjunto",
       "viewImage": "Ver imagen",
@@ -869,7 +872,12 @@
       "toastStopFailed": "No se pudo detener el envío: {error}",
       "confirmResumeTitle": "Confirmar envío",
       "confirmResumePendingDesc": "Estás a punto de enviar a {count} destinatarios pendientes usando la plantilla \"{template}\".",
-      "confirmResumeFailedDesc": "Estás a punto de reintentar {count} destinatarios fallidos usando la plantilla \"{template}\"."
+      "confirmResumeFailedDesc": "Estás a punto de reintentar {count} destinatarios fallidos usando la plantilla \"{template}\".",
+      "missingRecipientsTitle": "Lista de destinatarios incompleta ({stored} de {total} en cola)",
+      "missingRecipientsHint": "{missing} contactos del total original nunca se guardaron en esta campaña. Crea una nueva difusión para llegar a los contactos restantes.",
+      "retryProtectedTitle": "Los destinatarios fallidos están protegidos contra reintentos inmediatos",
+      "retryProtectedHint": "{undeliverable} no entregables permanentemente [131026] y {cooldown} en pausa de 72h por límite de marketing [131049].",
+      "retryExcludedHint": "Excluidos del reintento: {undeliverable} no entregables [131026], {cooldown} en pausa de 72h [131049]."
     },
     "new": {
       "title": "Nueva difusión",

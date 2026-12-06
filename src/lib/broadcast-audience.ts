@@ -128,7 +128,8 @@ export async function resolveAudienceContacts(
   resolveCsv: (rows: CsvAudienceRow[]) => Promise<Contact[]>,
 ): Promise<Contact[]> {
   const excluded = await fetchExcludedIds(db, audience);
-  const keep = (contact: Contact) => !excluded.has(contact.id);
+  const keep = (contact: Contact) =>
+    !excluded.has(contact.id) && !contact.whatsapp_undeliverable;
 
   if (audience.type === 'all') {
     return (await fetchAllContacts(db)).filter(keep);

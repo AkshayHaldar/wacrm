@@ -271,5 +271,12 @@ describe("normalizeToInternationalPhone", () => {
     expect(normalizeToInternationalPhone("12345", "91")).toBeNull();
     expect(normalizeToInternationalPhone("invalid_phone", "91")).toBeNull();
   });
+
+  it("rejects malformed national lengths such as 11-digit Indian numbers", () => {
+    expect(normalizeToInternationalPhone("+9114377762318")).toBeNull();
+    expect(normalizeToInternationalPhone("+9114377762318", "91")).toBeNull();
+    expect(normalizeToInternationalPhone("14377762318", "91")).toBeNull();
+    expect(normalizeToInternationalPhone("9114377762318", "91")).toBeNull();
+  });
 });
 
