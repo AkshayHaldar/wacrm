@@ -896,6 +896,7 @@
       "toastFailedDraft": "초안 저장 실패: {error}",
       "toastDraftSaved": "초안이 저장되었습니다",
       "toastScheduled": "브로드캐스트가 {dateTime}에 예약되었습니다",
+      "toastSkippedSummary": "수신자 {queued}명 대기열 추가 (자동 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명, 수신 거부 [131050] {optedOut}명).",
       "broadcastFailed": "브로드캐스트 실패"
     },
     "wizard": {
@@ -1030,7 +1031,13 @@
         "scheduling": "예약 중...",
         "scheduleBroadcast": "브로드캐스트 예약",
         "confirmScheduleTitle": "예약 브로드캐스트 확인",
-        "confirmScheduleDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 <b>{dateTime}</b>에 발송하도록 이 브로드캐스트를 예약합니다."
+        "confirmScheduleDesc": "<b>{template}</b> 템플릿으로 연락처 <b>{count, number}</b>명에게 <b>{dateTime}</b>에 발송하도록 이 브로드캐스트를 예약합니다.",
+        "metaQualityLabel": "Meta 번호 품질:",
+        "qualityWarningTitle": "WhatsApp 번호 품질이 {rating} 상태입니다",
+        "qualityWarningDesc": "Meta에서 차단 또는 실패율 증가를 감지했습니다. 품질이 GREEN으로 회복될 때까지 대량 콜드 CSV 발송을 피하세요.",
+        "suppressionPreviewTitle": "{total}명 선택됨 → {eligible}명 발송 가능",
+        "suppressionPreviewDesc": "자동 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명, 수신 거부 [131050] {optedOut}명.",
+        "noEligibleRecipients": "전송 불가, 빈도 제한 또는 수신 거부 연락처를 제외하면 발송 가능한 수신자가 없습니다."
       }
     },
     "sending": {

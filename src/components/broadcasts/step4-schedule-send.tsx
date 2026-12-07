@@ -15,7 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { ArrowLeft, Send, Loader2, Users, Save, CalendarClock } from 'lucide-react';
+import { ArrowLeft, Send, Loader2, Users, Save, CalendarClock, ShieldAlert, Activity } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useNow } from '@/hooks/use-now';
 import {
@@ -45,6 +45,21 @@ interface Step4Props {
   progress: number;
 }
 
+interface PreviewSummary {
+  total: number;
+  eligible: number;
+  skipped_undeliverable: number;
+  skipped_cooldown: number;
+  skipped_opted_out: number;
+}
+
+interface ConfigHealthSummary {
+  available: boolean;
+  quality_rating?: string | null;
+  messaging_limit_tier?: string | null;
+  display_phone_number?: string | null;
+}
+
 export function Step4ScheduleSend({
   name,
   onNameChange,
@@ -59,7 +74,9 @@ export function Step4ScheduleSend({
   const t = useTranslations('Broadcasts.wizard');
   const [showConfirm, setShowConfirm] = useState(false);
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
+  const [previewSummary, setPreviewSummary] = useState<PreviewSummary | null>(null);
   const [loadingReach, setLoadingReach] = useState(true);
+  const [health, setHealth] = useState<ConfigHealthSummary | null>(null);
 
   const [deliveryMode, setDeliveryMode] = useState<'now' | 'schedule'>('now');
   const defaultInputs = useMemo(
@@ -70,19 +87,67 @@ export function Step4ScheduleSend({
   const [scheduleTime, setScheduleTime] = useState(defaultInputs.time);
 
   useEffect(() => {
+    let cancelled = false;
     async function calculateReach() {
       setLoadingReach(true);
       try {
-        setEstimatedReach((await countAudience(createClient(), audience)) ?? 0);
+        const res = await fetch('/api/whatsapp/broadcast/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            template_name: template.name,
+            template_language: template.language ?? 'en_US',
+            audience_type: audience.type,
+            tag_ids: audience.tagIds,
+            exclude_tag_ids: audience.excludeTagIds,
+            custom_field: audience.customField,
+            phones: audience.csvContacts?.map((c) => c.phone),
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as PreviewSummary;
+          if (!cancelled) {
+            setPreviewSummary(data);
+            setEstimatedReach(data.eligible);
+            return;
+          }
+        }
+        const fallback = (await countAudience(createClient(), audience)) ?? 0;
+        if (!cancelled) {
+          setPreviewSummary(null);
+          setEstimatedReach(fallback);
+        }
       } catch {
-        setEstimatedReach(0);
+        const fallback = await countAudience(createClient(), audience).catch(() => 0);
+        if (!cancelled) {
+          setPreviewSummary(null);
+          setEstimatedReach(fallback ?? 0);
+        }
       } finally {
-        setLoadingReach(false);
+        if (!cancelled) setLoadingReach(false);
       }
     }
 
     calculateReach();
-  }, [audience]);
+    return () => {
+      cancelled = true;
+    };
+  }, [audience, template.name, template.language]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/whatsapp/config/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: ConfigHealthSummary | null) => {
+        if (!cancelled && data?.available) {
+          setHealth(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const nowMs = useNow();
   const scheduledDateObj = useMemo(
@@ -167,8 +232,78 @@ export function Step4ScheduleSend({
             <p className="text-xs text-muted-foreground">{t('scheduleSend.language')}</p>
             <p className="text-foreground">{template.language ?? 'en_US'}</p>
           </div>
+          {health?.available && health.quality_rating && (
+            <div className="col-span-2 flex flex-wrap items-center gap-2 pt-1 text-xs">
+              <Activity className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="text-muted-foreground">{t('scheduleSend.metaQualityLabel')}</span>
+              <span
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium ${
+                  health.quality_rating.toUpperCase() === 'GREEN'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                    : health.quality_rating.toUpperCase() === 'YELLOW'
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                      : health.quality_rating.toUpperCase() === 'RED'
+                        ? 'border-red-500/30 bg-red-500/10 text-red-400'
+                        : 'border-border bg-muted text-muted-foreground'
+                }`}
+              >
+                {health.quality_rating.toUpperCase()}
+              </span>
+              {health.messaging_limit_tier && (
+                <span className="text-muted-foreground">
+                  ({health.messaging_limit_tier})
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      {health?.available &&
+        health.quality_rating &&
+        (health.quality_rating.toUpperCase() === 'YELLOW' ||
+          health.quality_rating.toUpperCase() === 'RED') && (
+          <div className="flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/5 p-3.5 text-xs">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <div>
+              <p className="font-medium text-foreground">
+                {t('scheduleSend.qualityWarningTitle', {
+                  rating: health.quality_rating.toUpperCase(),
+                })}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                {t('scheduleSend.qualityWarningDesc')}
+              </p>
+            </div>
+          </div>
+        )}
+
+      {previewSummary &&
+        (previewSummary.skipped_undeliverable > 0 ||
+          previewSummary.skipped_cooldown > 0 ||
+          previewSummary.skipped_opted_out > 0) && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs">
+            <p className="font-medium text-foreground">
+              {t('scheduleSend.suppressionPreviewTitle', {
+                total: previewSummary.total,
+                eligible: previewSummary.eligible,
+              })}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              {t('scheduleSend.suppressionPreviewDesc', {
+                undeliverable: previewSummary.skipped_undeliverable,
+                cooldown: previewSummary.skipped_cooldown,
+                optedOut: previewSummary.skipped_opted_out,
+              })}
+            </p>
+          </div>
+        )}
+
+      {!loadingReach && previewSummary && previewSummary.eligible === 0 && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-3.5 text-xs text-red-300">
+          {t('scheduleSend.noEligibleRecipients')}
+        </div>
+      )}
 
       {/* Delivery Schedule */}
       <div className="rounded-xl border border-border bg-card/50 p-4 space-y-4">
@@ -296,7 +431,13 @@ export function Step4ScheduleSend({
             <DialogTrigger
               render={
                 <Button
-                  disabled={!name.trim() || isProcessing || !isScheduleValid}
+                  disabled={
+                    !name.trim() ||
+                    isProcessing ||
+                    !isScheduleValid ||
+                    loadingReach ||
+                    (previewSummary !== null && previewSummary.eligible === 0)
+                  }
                   className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 />
               }

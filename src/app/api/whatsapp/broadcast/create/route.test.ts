@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
     id: string;
     whatsapp_undeliverable?: boolean;
     marketing_cooldown_until?: string | null;
+    marketing_opted_out?: boolean;
   }>,
   templateRow: null as { category?: string; language?: string } | null,
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
@@ -89,6 +90,7 @@ describe('POST /api/whatsapp/broadcast/create', () => {
       { id: 'c-ok' },
       { id: 'c-bad', whatsapp_undeliverable: true },
       { id: 'c-cool', marketing_cooldown_until: future },
+      { id: 'c-opt', marketing_opted_out: true },
     ];
 
     const res = await POST(
@@ -102,6 +104,7 @@ describe('POST /api/whatsapp/broadcast/create', () => {
             { contact_id: 'c-ok', params: ['A'] },
             { contact_id: 'c-bad', params: ['B'] },
             { contact_id: 'c-cool', params: ['C'] },
+            { contact_id: 'c-opt', params: ['D'] },
             { contact_id: 'c-ok', params: ['DUPE'] },
           ],
         }),
@@ -115,6 +118,7 @@ describe('POST /api/whatsapp/broadcast/create', () => {
       total_recipients: 1,
       skipped_undeliverable: 1,
       skipped_cooldown: 1,
+      skipped_opted_out: 1,
     });
     expect(h.rpcCalls).toHaveLength(1);
     expect(h.rpcCalls[0].name).toBe('create_broadcast_with_recipients');
@@ -128,6 +132,7 @@ describe('POST /api/whatsapp/broadcast/create', () => {
     h.templateRow = { category: 'Utility', language: 'en_US' };
     h.contacts = [
       { id: 'c-cool', marketing_cooldown_until: future },
+      { id: 'c-opt', marketing_opted_out: true },
       { id: 'c-bad', whatsapp_undeliverable: true },
     ];
 
@@ -140,6 +145,7 @@ describe('POST /api/whatsapp/broadcast/create', () => {
           template_name: 'order_update',
           recipients: [
             { contact_id: 'c-cool', params: [] },
+            { contact_id: 'c-opt', params: [] },
             { contact_id: 'c-bad', params: [] },
           ],
         }),
@@ -148,8 +154,9 @@ describe('POST /api/whatsapp/broadcast/create', () => {
 
     expect(res.status).toBe(201);
     const json = await res.json();
-    expect(json.total_recipients).toBe(1);
+    expect(json.total_recipients).toBe(2);
     expect(json.skipped_undeliverable).toBe(1);
     expect(json.skipped_cooldown).toBe(0);
+    expect(json.skipped_opted_out).toBe(0);
   });
 });

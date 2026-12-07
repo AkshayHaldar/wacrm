@@ -238,4 +238,25 @@ describe('GET /api/whatsapp/broadcast/cron', () => {
       )
     ).toBe(true);
   });
+
+  it('continues yielded immediate or scheduled sending broadcasts past the grace window', async () => {
+    h.contRows = [{ id: 'bc-yielded-immediate', account_id: 'acc-1' }];
+    h.claimSucceedsFor.add('bc-yielded-immediate');
+
+    const res = (await GET(
+      new Request('http://localhost/api/whatsapp/broadcast/cron', {
+        headers: { 'x-cron-secret': 'test-cron-secret' },
+      })
+    )) as unknown as { status: number; body: Record<string, number> };
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      dispatched: 1,
+      finalized: 0,
+      failed: 0,
+      skipped: 0,
+    });
+    for (const cb of h.afterCallbacks) await cb();
+    expect(h.ranPasses).toEqual(['bc-yielded-immediate']);
+  });
 });

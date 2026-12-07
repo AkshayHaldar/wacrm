@@ -896,6 +896,7 @@
       "toastFailedDraft": "Falha ao salvar o rascunho: {error}",
       "toastDraftSaved": "Rascunho salvo",
       "toastScheduled": "Disparo agendado para {dateTime}",
+      "toastSkippedSummary": "{queued} destinatários na fila (ignorados: {undeliverable} não entregáveis [131026], {cooldown} em pausa 72h [131049], {optedOut} descadastrados [131050]).",
       "broadcastFailed": "Falha no disparo"
     },
     "wizard": {
@@ -1030,7 +1031,13 @@
         "scheduling": "Agendando...",
         "scheduleBroadcast": "Agendar disparo",
         "confirmScheduleTitle": "Confirmar disparo agendado",
-        "confirmScheduleDesc": "Você está prestes a agendar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b> em <b>{dateTime}</b>."
+        "confirmScheduleDesc": "Você está prestes a agendar este disparo para <b>{count, number}</b> {count, plural, =1 {contato} other {contatos}} usando o modelo <b>{template}</b> em <b>{dateTime}</b>.",
+        "metaQualityLabel": "Qualidade do número Meta:",
+        "qualityWarningTitle": "A qualidade do número WhatsApp está {rating}",
+        "qualityWarningDesc": "A Meta detectou bloqueios ou falhas elevadas neste número. Evite disparar CSVs frios grandes até a qualidade voltar a GREEN.",
+        "suppressionPreviewTitle": "{total} selecionados → {eligible} elegíveis para envio",
+        "suppressionPreviewDesc": "Ignorados automaticamente: {undeliverable} não entregáveis [131026], {cooldown} em pausa 72h [131049] e {optedOut} descadastrados [131050].",
+        "noEligibleRecipients": "Não restam destinatários elegíveis após excluir contatos não entregáveis, em pausa ou descadastrados."
       }
     },
     "sending": {

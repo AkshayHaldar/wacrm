@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  classifyContactSuppression,
   classifyRecipientFailure,
   evaluateRetryEligibility,
   extractMetaErrorCode,
@@ -101,6 +102,32 @@ describe('evaluateRetryEligibility', () => {
         now
       )
     ).toEqual({ retryable: false, reason: 'contact_marketing_cooldown' });
+
+    expect(
+      evaluateRetryEligibility(
+        {
+          status: 'pending',
+          contact: {
+            marketing_opted_out: true,
+          },
+        },
+        now
+      )
+    ).toEqual({ retryable: false, reason: 'contact_marketing_opted_out' });
+
+    expect(
+      evaluateRetryEligibility(
+        {
+          status: 'pending',
+          contact: {
+            marketing_opted_out: true,
+            marketing_cooldown_until: '2026-12-08T00:00:00Z',
+          },
+        },
+        now,
+        { isMarketingTemplate: false }
+      )
+    ).toEqual({ retryable: true });
   });
 
   it('allows generic transient failures to retry', () => {
@@ -158,5 +185,28 @@ describe('extractMetaErrorCode & groupOtherFailures', () => {
       { label: '[130472] Experiment holdout', count: 2, retryable: false },
       { label: 'Temporary 500 from Meta', count: 1, retryable: true },
     ]);
+  });
+});
+
+describe('classifyContactSuppression', () => {
+  const nowMs = new Date('2026-12-06T12:00:00Z').getTime();
+
+  it('suppresses undeliverable across all templates, and cooldown/opt-out only for marketing', () => {
+    expect(
+      classifyContactSuppression({ whatsapp_undeliverable: true }, false, nowMs)
+    ).toBe('undeliverable');
+    expect(
+      classifyContactSuppression({ marketing_opted_out: true }, true, nowMs)
+    ).toBe('opted_out');
+    expect(
+      classifyContactSuppression({ marketing_opted_out: true }, false, nowMs)
+    ).toBeNull();
+    expect(
+      classifyContactSuppression(
+        { marketing_cooldown_until: '2026-12-08T00:00:00Z' },
+        true,
+        nowMs
+      )
+    ).toBe('cooldown');
   });
 });

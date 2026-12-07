@@ -50,7 +50,7 @@ export default function NewBroadcastPage() {
     if (!template) return;
 
     try {
-      const broadcastId = await createAndSendBroadcast({
+      const result = await createAndSendBroadcast({
         name,
         template,
         audience: {
@@ -65,6 +65,10 @@ export default function NewBroadcastPage() {
         scheduledAt: schedule?.scheduledAt,
         scheduledTimezone: schedule?.scheduledTimezone,
       });
+      const totalSkipped =
+        result.skippedUndeliverable +
+        result.skippedCooldown +
+        result.skippedOptedOut;
       if (schedule?.scheduledAt) {
         toast.success(
           t('toastScheduled', {
@@ -72,7 +76,17 @@ export default function NewBroadcastPage() {
           }),
         );
       }
-      router.push(`/broadcasts/${broadcastId}`);
+      if (totalSkipped > 0) {
+        toast.info(
+          t('toastSkippedSummary', {
+            queued: result.totalRecipients,
+            undeliverable: result.skippedUndeliverable,
+            cooldown: result.skippedCooldown,
+            optedOut: result.skippedOptedOut,
+          }),
+        );
+      }
+      router.push(`/broadcasts/${result.broadcastId}`);
     } catch (err) {
       // Previously swallowed with console.error — the wizard would
       // just no-op, leaving the user confused. Surface the reason.

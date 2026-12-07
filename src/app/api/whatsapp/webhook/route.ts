@@ -533,10 +533,14 @@ async function handleStatusUpdate(status: {
     }
   }
 
-  // 4) Persist per-contact WhatsApp delivery health (migration 049) so
-  //    permanent [131026] undeliverable numbers and [131049] frequency-capped
-  //    contacts are automatically shielded from subsequent broadcasts.
-  if (failure && (failure.code === 131026 || failure.code === 131049)) {
+  // 4) Persist per-contact WhatsApp delivery health (migrations 049 & 050) so
+  //    permanent [131026] undeliverable numbers, [131049] frequency-capped
+  //    contacts, and [131050] marketing opt-outs are automatically shielded
+  //    from subsequent broadcasts.
+  if (
+    failure &&
+    (failure.code === 131026 || failure.code === 131049 || failure.code === 131050)
+  ) {
     const convContactId = (
       msgRow?.conversations as { contact_id?: string | null } | null
     )?.contact_id
@@ -555,11 +559,16 @@ async function handleStatusUpdate(status: {
                 (failure.details ? `: ${failure.details}` : ''),
               whatsapp_undeliverable_at: new Date().toISOString(),
             }
-          : {
-              marketing_cooldown_until: new Date(
-                Date.now() + MARKETING_CAP_RETRY_COOLDOWN_MS
-              ).toISOString(),
-            }
+          : failure.code === 131050
+            ? {
+                marketing_opted_out: true,
+                marketing_opted_out_at: new Date().toISOString(),
+              }
+            : {
+                marketing_cooldown_until: new Date(
+                  Date.now() + MARKETING_CAP_RETRY_COOLDOWN_MS
+                ).toISOString(),
+              }
 
       const { error: contactHealthErr } = await supabaseAdmin()
         .from('contacts')
