@@ -21,6 +21,7 @@ export type FailureSkipReason =
   | 'marketing_cap_cooldown'
   | 'contact_undeliverable'
   | 'contact_marketing_cooldown'
+  | 'contact_marketing_opted_out'
   | 'permanent_meta_error';
 
 /**
@@ -86,7 +87,17 @@ export interface RetryEligibilityInput {
   contact?: {
     whatsapp_undeliverable?: boolean | null;
     marketing_cooldown_until?: string | null;
+    marketing_opted_out?: boolean | null;
   } | null;
+}
+
+export interface RetryEligibilityOptions {
+  /**
+   * When false (e.g. Utility or Authentication template), marketing-only
+   * opt-out and 131049 frequency-cap contact flags do not suppress delivery.
+   * Defaults to true.
+   */
+  isMarketingTemplate?: boolean;
 }
 
 export type RetryEligibilityResult =
@@ -127,13 +138,20 @@ export function classifyRecipientFailure(
 export function evaluateRetryEligibility(
   recipient: RetryEligibilityInput,
   now: Date = new Date(),
+  options: RetryEligibilityOptions = {},
 ): RetryEligibilityResult {
+  const isMarketing = options.isMarketingTemplate ?? true;
+
   if (recipient.contact?.whatsapp_undeliverable) {
     return { retryable: false, reason: 'contact_undeliverable' };
   }
 
+  if (isMarketing && recipient.contact?.marketing_opted_out) {
+    return { retryable: false, reason: 'contact_marketing_opted_out' };
+  }
+
   const cooldownUntil = recipient.contact?.marketing_cooldown_until;
-  if (cooldownUntil) {
+  if (isMarketing && cooldownUntil) {
     const cooldownMs = new Date(cooldownUntil).getTime();
     if (Number.isFinite(cooldownMs) && cooldownMs > now.getTime()) {
       return { retryable: false, reason: 'contact_marketing_cooldown' };
@@ -200,4 +218,40 @@ export function groupOtherFailures(
   return Array.from(counts.entries())
     .map(([label, info]) => ({ label, count: info.count, retryable: info.retryable }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+export type ContactSuppressionReason =
+  | 'undeliverable'
+  | 'opted_out'
+  | 'cooldown'
+  | null;
+
+export interface ContactSuppressionInput {
+  whatsapp_undeliverable?: boolean | null;
+  marketing_cooldown_until?: string | null;
+  marketing_opted_out?: boolean | null;
+}
+
+/**
+ * Shared contact-level suppression check used by both broadcast creation and
+ * pre-send audience preview so counts always match exactly.
+ */
+export function classifyContactSuppression(
+  contact: ContactSuppressionInput,
+  isMarketingTemplate: boolean,
+  nowMs: number = Date.now(),
+): ContactSuppressionReason {
+  if (contact.whatsapp_undeliverable) {
+    return 'undeliverable';
+  }
+  if (isMarketingTemplate && contact.marketing_opted_out) {
+    return 'opted_out';
+  }
+  if (isMarketingTemplate && contact.marketing_cooldown_until) {
+    const cooldownMs = new Date(contact.marketing_cooldown_until).getTime();
+    if (Number.isFinite(cooldownMs) && cooldownMs > nowMs) {
+      return 'cooldown';
+    }
+  }
+  return null;
 }

@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
 import { fetchAllInChunks } from '@/lib/supabase/paged-query';
 import { parseScheduledAt } from '@/lib/whatsapp/broadcast-schedule';
+import { classifyContactSuppression } from '@/lib/whatsapp/broadcast-failures';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 
 interface CreateRecipientInput {
@@ -16,6 +17,7 @@ interface ContactHealthRow {
   id: string;
   whatsapp_undeliverable?: boolean | null;
   marketing_cooldown_until?: string | null;
+  marketing_opted_out?: boolean | null;
 }
 
 /**
@@ -143,7 +145,7 @@ export async function POST(request: Request) {
       (slice, from, to) =>
         admin
           .from('contacts')
-          .select('id, whatsapp_undeliverable, marketing_cooldown_until')
+          .select('id, whatsapp_undeliverable, marketing_cooldown_until, marketing_opted_out')
           .eq('account_id', accountId)
           .in('id', slice)
           .order('id')
@@ -154,21 +156,28 @@ export async function POST(request: Request) {
     const nowMs = Date.now();
     let skippedUndeliverable = 0;
     let skippedCooldown = 0;
+    let skippedOptedOut = 0;
     const eligible: { contact_id: string; params: string[] }[] = [];
 
     for (const r of deduped) {
       const contact = contactMap.get(r.contact_id);
       if (!contact) continue;
-      if (contact.whatsapp_undeliverable) {
+      const suppression = classifyContactSuppression(
+        contact,
+        isMarketingTemplate,
+        nowMs
+      );
+      if (suppression === 'undeliverable') {
         skippedUndeliverable++;
         continue;
       }
-      if (isMarketingTemplate && contact.marketing_cooldown_until) {
-        const cooldownMs = new Date(contact.marketing_cooldown_until).getTime();
-        if (Number.isFinite(cooldownMs) && cooldownMs > nowMs) {
-          skippedCooldown++;
-          continue;
-        }
+      if (suppression === 'opted_out') {
+        skippedOptedOut++;
+        continue;
+      }
+      if (suppression === 'cooldown') {
+        skippedCooldown++;
+        continue;
       }
       eligible.push(r);
     }
@@ -177,9 +186,10 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'No eligible recipients remain after excluding undeliverable or frequency-capped contacts.',
+            'No eligible recipients remain after excluding undeliverable, opted-out, or frequency-capped contacts.',
           skipped_undeliverable: skippedUndeliverable,
           skipped_cooldown: skippedCooldown,
+          skipped_opted_out: skippedOptedOut,
         },
         { status: 400 }
       );
@@ -246,6 +256,7 @@ export async function POST(request: Request) {
         total_recipients: eligible.length,
         skipped_undeliverable: skippedUndeliverable,
         skipped_cooldown: skippedCooldown,
+        skipped_opted_out: skippedOptedOut,
       },
       { status: 201 }
     );

@@ -13,6 +13,8 @@ import {
 
 export const CRON_DUE_LIMIT = 5;
 export const CRON_CONTINUATION_LIMIT = 3;
+/** Grace period after creation/update so cron never races the wizard's initial /resume call. */
+export const CRON_CONTINUATION_GRACE_MS = 60 * 1000;
 
 export interface ScheduledTask {
   accountId: string;
@@ -32,10 +34,11 @@ export interface CronDispatchSummary {
 
 /**
  * Find and atomically claim due scheduled broadcasts (`status = 'scheduled'`
- * and `scheduled_at <= now`) plus any multi-pass scheduled broadcasts that
- * yielded (`status = 'sending'` and `scheduled_at IS NOT NULL` with a cleared
- * or stale delivery lock).
+ * and `scheduled_at <= now`) plus any multi-pass broadcasts (scheduled or
+ * immediate) that yielded or stalled (`status = 'sending'` with a cleared
+ * or stale delivery lock and `updated_at` older than the grace window).
  *
+ * Manually stopped broadcasts have `status = 'failed'` and are never picked up.
  * Returns planned tasks ready to execute inside `after()`.
  */
 export async function collectDueScheduledBroadcasts(
@@ -44,6 +47,9 @@ export async function collectDueScheduledBroadcasts(
 ): Promise<CronDispatchSummary> {
   const nowIso = now.toISOString();
   const staleCutoff = new Date(now.getTime() - DELIVERY_LOCK_STALE_MS).toISOString();
+  const continuationCutoff = new Date(
+    now.getTime() - CRON_CONTINUATION_GRACE_MS
+  ).toISOString();
 
   const summary: CronDispatchSummary = {
     tasks: [],
@@ -65,18 +71,19 @@ export async function collectDueScheduledBroadcasts(
     throw new Error(`Failed to query due scheduled broadcasts: ${dueErr.message}`);
   }
 
-  // 2. Multi-pass scheduled broadcasts that yielded after hitting the 240s/1000-row cap
+  // 2. Multi-pass broadcasts (scheduled or immediate) that yielded after hitting
+  //    the 240s/1000-row cap or stalled with an abandoned lock.
   const { data: contRows, error: contErr } = await admin
     .from('broadcasts')
     .select('id, account_id')
     .eq('status', 'sending')
-    .not('scheduled_at', 'is', null)
+    .lte('updated_at', continuationCutoff)
     .or(`delivery_locked_at.is.null,delivery_locked_at.lt.${staleCutoff}`)
-    .order('scheduled_at', { ascending: true })
+    .order('updated_at', { ascending: true })
     .limit(CRON_CONTINUATION_LIMIT);
 
   if (contErr) {
-    throw new Error(`Failed to query continuing scheduled broadcasts: ${contErr.message}`);
+    throw new Error(`Failed to query continuing broadcasts: ${contErr.message}`);
   }
 
   const dueCandidates = (dueRows ?? []) as { id: string; account_id: string }[];
@@ -114,7 +121,7 @@ export async function collectDueScheduledBroadcasts(
       })
       .eq('id', candidate.id)
       .eq('status', 'sending')
-      .not('scheduled_at', 'is', null)
+      .lte('updated_at', continuationCutoff)
       .or(`delivery_locked_at.is.null,delivery_locked_at.lt.${staleCutoff}`)
       .select('id')
       .maybeSingle();

@@ -52,8 +52,16 @@ interface BroadcastPayload {
   scheduledTimezone?: string;
 }
 
+export interface CreateAndSendResult {
+  broadcastId: string;
+  totalRecipients: number;
+  skippedUndeliverable: number;
+  skippedCooldown: number;
+  skippedOptedOut: number;
+}
+
 interface UseBroadcastSendingReturn {
-  createAndSendBroadcast: (payload: BroadcastPayload) => Promise<string>;
+  createAndSendBroadcast: (payload: BroadcastPayload) => Promise<CreateAndSendResult>;
   isProcessing: boolean;
   progress: number;
 }
@@ -246,7 +254,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       .filter((c): c is Contact => Boolean(c));
   }
 
-  async function createAndSendBroadcast(payload: BroadcastPayload): Promise<string> {
+  async function createAndSendBroadcast(
+    payload: BroadcastPayload,
+  ): Promise<CreateAndSendResult> {
     setIsProcessing(true);
     setProgress(0);
 
@@ -364,7 +374,25 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       }
 
       setProgress(100);
-      return broadcastId;
+      return {
+        broadcastId,
+        totalRecipients:
+          typeof createJson.total_recipients === 'number'
+            ? createJson.total_recipients
+            : recipientPayload.length,
+        skippedUndeliverable:
+          typeof createJson.skipped_undeliverable === 'number'
+            ? createJson.skipped_undeliverable
+            : 0,
+        skippedCooldown:
+          typeof createJson.skipped_cooldown === 'number'
+            ? createJson.skipped_cooldown
+            : 0,
+        skippedOptedOut:
+          typeof createJson.skipped_opted_out === 'number'
+            ? createJson.skipped_opted_out
+            : 0,
+      };
     } finally {
       setIsProcessing(false);
     }

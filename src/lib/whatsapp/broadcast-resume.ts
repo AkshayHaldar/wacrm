@@ -127,6 +127,7 @@ interface RecipientContactJoin {
   phone?: string | null;
   whatsapp_undeliverable?: boolean | null;
   marketing_cooldown_until?: string | null;
+  marketing_opted_out?: boolean | null;
 }
 
 interface RecipientRow {
@@ -176,6 +177,23 @@ export async function planBroadcastResume(
     throw new BroadcastError('not_found', 'Broadcast not found', 404);
   }
 
+  const resolvedTemplate = await resolveTemplateRow(
+    db,
+    accountId,
+    broadcast.template_name,
+    broadcast.template_language
+  );
+  if (resolvedTemplate.malformed) {
+    throw new BroadcastError(
+      'template_malformed',
+      'Template row is malformed locally — run "Sync from Meta" in Settings to repair it before resuming.',
+      500
+    );
+  }
+  const templateCategory = resolvedTemplate.row?.category;
+  const isMarketingTemplate =
+    !templateCategory || String(templateCategory).toLowerCase() === 'marketing';
+
   const statuses = scopeStatuses(scope);
   const now = new Date();
   const pageSize = RESUME_MAX_PER_REQUEST;
@@ -208,7 +226,7 @@ export async function planBroadcastResume(
     } = await db
       .from('broadcast_recipients')
       .select(
-        'id, status, error_message, sent_at, created_at, template_params, contact:contacts(phone, whatsapp_undeliverable, marketing_cooldown_until)',
+        'id, status, error_message, sent_at, created_at, template_params, contact:contacts(phone, whatsapp_undeliverable, marketing_cooldown_until, marketing_opted_out)',
         offset === 0 ? { count: 'exact' } : undefined
       )
       .eq('broadcast_id', broadcastId)
@@ -251,7 +269,8 @@ export async function planBroadcastResume(
           created_at: row.created_at,
           contact: joinedContact(row),
         },
-        now
+        now,
+        { isMarketingTemplate }
       );
 
       if (!eligibility.retryable) {
@@ -266,8 +285,20 @@ export async function planBroadcastResume(
               reason: '[131026] Skipped: contact previously marked undeliverable on WhatsApp',
             });
           }
-        } else if (eligibility.reason === 'permanent_meta_error') {
+        } else if (
+          eligibility.reason === 'permanent_meta_error' ||
+          eligibility.reason === 'contact_marketing_opted_out'
+        ) {
           skippedPermanent++;
+          if (
+            eligibility.reason === 'contact_marketing_opted_out' &&
+            rowStatus === 'pending'
+          ) {
+            suppressedPending.push({
+              id: row.id,
+              reason: '[131050] Skipped: contact opted out of marketing messages',
+            });
+          }
         } else {
           skippedCooldown++;
           if (rowStatus === 'pending') {
@@ -349,20 +380,6 @@ export async function planBroadcastResume(
       'whatsapp_not_configured',
       'WhatsApp not configured. Please set up your WhatsApp integration first.',
       400
-    );
-  }
-
-  const resolvedTemplate = await resolveTemplateRow(
-    db,
-    accountId,
-    broadcast.template_name,
-    broadcast.template_language
-  );
-  if (resolvedTemplate.malformed) {
-    throw new BroadcastError(
-      'template_malformed',
-      'Template row is malformed locally — run "Sync from Meta" in Settings to repair it before resuming.',
-      500
     );
   }
 

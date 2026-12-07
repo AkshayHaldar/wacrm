@@ -896,6 +896,7 @@
       "toastFailedDraft": "Error al guardar el borrador: {error}",
       "toastDraftSaved": "Borrador guardado",
       "toastScheduled": "Difusión programada para {dateTime}",
+      "toastSkippedSummary": "{queued} destinatarios en cola (omitidos: {undeliverable} no entregables [131026], {cooldown} en pausa 72h [131049], {optedOut} excluidos [131050]).",
       "broadcastFailed": "Falló la difusión"
     },
     "wizard": {
@@ -1030,7 +1031,13 @@
         "scheduling": "Programando...",
         "scheduleBroadcast": "Programar difusión",
         "confirmScheduleTitle": "Confirmar difusión programada",
-        "confirmScheduleDesc": "Estás a punto de programar esta difusión para <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b> el <b>{dateTime}</b>."
+        "confirmScheduleDesc": "Estás a punto de programar esta difusión para <b>{count, number}</b> {count, plural, =1 {contacto} other {contactos}} con la plantilla <b>{template}</b> el <b>{dateTime}</b>.",
+        "metaQualityLabel": "Calidad del número Meta:",
+        "qualityWarningTitle": "La calidad del número de WhatsApp es {rating}",
+        "qualityWarningDesc": "Meta detectó bloqueos o fallos elevados en este número. Evita enviar CSVs fríos masivos hasta que vuelva a GREEN.",
+        "suppressionPreviewTitle": "{total} seleccionados → {eligible} elegibles para envío",
+        "suppressionPreviewDesc": "Se omitirán automáticamente {undeliverable} no entregables [131026], {cooldown} en pausa 72h [131049] y {optedOut} excluidos [131050].",
+        "noEligibleRecipients": "No quedan destinatarios elegibles tras excluir contactos no entregables, en pausa o excluidos."
       }
     },
     "sending": {

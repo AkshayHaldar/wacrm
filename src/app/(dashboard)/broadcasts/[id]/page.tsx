@@ -290,7 +290,10 @@ export default function BroadcastDetailPage() {
           eligibility.reason === 'contact_undeliverable'
         ) {
           skippedUndeliverable++;
-        } else if (eligibility.reason === 'permanent_meta_error') {
+        } else if (
+          eligibility.reason === 'permanent_meta_error' ||
+          eligibility.reason === 'contact_marketing_opted_out'
+        ) {
           skippedPermanent++;
         } else {
           skippedCooldown++;

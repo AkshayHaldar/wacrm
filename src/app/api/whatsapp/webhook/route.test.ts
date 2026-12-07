@@ -1125,4 +1125,35 @@ describe('status webhook: contact health tracking (migration 049)', () => {
     ).getTime()
     expect(cooldownMs).toBeGreaterThan(Date.now() + 70 * 60 * 60 * 1000)
   })
+
+  it('flags contact marketing_opted_out=true on 131050 failure without touching whatsapp_undeliverable', async () => {
+    h.state.broadcastRecipient = {
+      id: 'rec-3',
+      status: 'sent',
+      contact_id: 'contact-opted-out',
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await runStatusWebhook({
+        id: 'wamid.OUT3',
+        status: 'failed',
+        timestamp: '1700000100',
+        recipient_id: '919899970542',
+        errors: [
+          {
+            code: 131050,
+            title: 'User opted out of marketing messages',
+          },
+        ],
+      })
+    } finally {
+      warn.mockRestore()
+    }
+
+    expect(h.state.contactUpdates).toHaveLength(1)
+    expect(h.state.contactUpdates[0]).toMatchObject({
+      marketing_opted_out: true,
+    })
+    expect(h.state.contactUpdates[0]).not.toHaveProperty('whatsapp_undeliverable')
+  })
 })

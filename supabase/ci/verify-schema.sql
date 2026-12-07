@@ -149,6 +149,19 @@ BEGIN
       'contacts WhatsApp health columns are missing — migration 049 did not apply';
   END IF;
 
+  -- 050 adds per-contact [131050] marketing opt-out columns.
+  IF (
+    SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'contacts'
+      AND column_name IN (
+        'marketing_opted_out',
+        'marketing_opted_out_at'
+      )
+  ) <> 2 THEN
+    RAISE EXCEPTION
+      'contacts marketing opt-out columns are missing — migration 050 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

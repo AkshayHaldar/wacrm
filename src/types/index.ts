@@ -131,6 +131,12 @@ export interface Contact {
    * rejection. Migration 049.
    */
   marketing_cooldown_until?: string | null;
+  /**
+   * True when Meta returned [131050] (user opted out of marketing messages).
+   * Auto-excluded from Marketing broadcasts. Migration 050.
+   */
+  marketing_opted_out?: boolean;
+  marketing_opted_out_at?: string | null;
   created_at: string;
   updated_at: string;
   /** Hydrated by queries that embed `contact_tags(tags(*))` (e.g. the

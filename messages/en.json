@@ -896,6 +896,7 @@
       "toastFailedDraft": "Failed to save draft: {error}",
       "toastDraftSaved": "Draft saved",
       "toastScheduled": "Broadcast scheduled for {dateTime}",
+      "toastSkippedSummary": "Queued {queued} recipients (auto-skipped {undeliverable} undeliverable [131026], {cooldown} in 72h cooldown [131049], {optedOut} opted out [131050]).",
       "broadcastFailed": "Broadcast failed"
     },
     "wizard": {
@@ -1030,7 +1031,13 @@
         "scheduling": "Scheduling...",
         "scheduleBroadcast": "Schedule Broadcast",
         "confirmScheduleTitle": "Confirm Scheduled Broadcast",
-        "confirmScheduleDesc": "You are about to schedule this broadcast for <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template on <b>{dateTime}</b>."
+        "confirmScheduleDesc": "You are about to schedule this broadcast for <b>{count, number}</b> {count, plural, =1 {contact} other {contacts}} using the <b>{template}</b> template on <b>{dateTime}</b>.",
+        "metaQualityLabel": "Meta Phone Quality:",
+        "qualityWarningTitle": "WhatsApp number quality is {rating}",
+        "qualityWarningDesc": "Meta is flagging elevated blocks or failures on this number. Avoid blasting large cold CSVs until quality returns to GREEN.",
+        "suppressionPreviewTitle": "{total} selected → {eligible} eligible to send",
+        "suppressionPreviewDesc": "Auto-skipping {undeliverable} undeliverable [131026], {cooldown} in 72h cooldown [131049], and {optedOut} opted out [131050].",
+        "noEligibleRecipients": "No eligible recipients remain after excluding undeliverable, frequency-capped, or opted-out contacts."
       }
     },
     "sending": {
