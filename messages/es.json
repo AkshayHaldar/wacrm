@@ -877,7 +877,9 @@
       "missingRecipientsHint": "{missing} contactos del total original nunca se guardaron en esta campaña. Crea una nueva difusión para llegar a los contactos restantes.",
       "retryProtectedTitle": "Los destinatarios fallidos están protegidos contra reintentos inmediatos",
       "retryProtectedHint": "{undeliverable} no entregables permanentemente [131026] y {cooldown} en pausa de 72h por límite de marketing [131049].",
-      "retryExcludedHint": "Excluidos del reintento: {undeliverable} no entregables [131026], {cooldown} en pausa de 72h [131049]."
+      "retryProtectedWithPermanentHint": "{undeliverable} no entregables [131026], {cooldown} en pausa de 72h [131049] y {permanent} bloqueados por Meta (exclusión / experimento / plantilla).",
+      "retryExcludedHint": "Excluidos del reintento: {undeliverable} no entregables [131026], {cooldown} en pausa de 72h [131049].",
+      "retryExcludedWithPermanentHint": "Excluidos del reintento: {undeliverable} no entregables [131026], {cooldown} en pausa de 72h [131049], {permanent} errores no reintentables de Meta."
     },
     "new": {
       "title": "Nueva difusión",

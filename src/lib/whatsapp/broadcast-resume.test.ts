@@ -458,4 +458,84 @@ describe('planBroadcastResume', () => {
     expect(result.skippedCooldown).toBe(1);
     expect(result.plan.planned.map((p) => p.recipientRowId)).toEqual(['r-cap-old']);
   });
+
+  it('pages past >1000 skipped failed rows to reach retryable recipients on later pages', async () => {
+    const recent = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const expired = new Date(Date.now() - 90 * 60 * 60 * 1000).toISOString();
+    const allFailed = [
+      // First page: 994 skipped rows + 6 retryable rows
+      ...Array.from({ length: 500 }, (_, i) => ({
+        id: `undeliv-${i}`,
+        status: 'failed',
+        error_message: '[131026] Message Undeliverable',
+        sent_at: expired,
+        template_params: [],
+        contact: { phone: '+1555100' + String(i).padStart(4, '0') },
+      })),
+      ...Array.from({ length: 494 }, (_, i) => ({
+        id: `cool-${i}`,
+        status: 'failed',
+        error_message: '[131049] Meta Marketing Frequency Cap',
+        sent_at: recent,
+        template_params: [],
+        contact: { phone: '+1555200' + String(i).padStart(4, '0') },
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `retry-p1-${i}`,
+        status: 'failed',
+        error_message: '[131049] Meta Marketing Frequency Cap',
+        sent_at: expired,
+        template_params: [],
+        contact: { phone: '+1555300' + String(i).padStart(4, '0') },
+      })),
+      // Second page: 400 more retryable rows past the 1000-row boundary
+      ...Array.from({ length: 400 }, (_, i) => ({
+        id: `retry-p2-${i}`,
+        status: 'failed',
+        error_message: '[131049] Meta Marketing Frequency Cap',
+        sent_at: expired,
+        template_params: [],
+        contact: { phone: '+1555400' + String(i).padStart(4, '0') },
+      })),
+    ];
+
+    let rangeFrom = 0;
+    let rangeTo = allFailed.length - 1;
+    const pagedDb = {
+      from(table: string) {
+        const b: Record<string, unknown> = {
+          select: () => b,
+          eq: () => b,
+          in: () => b,
+          order: () => b,
+          range: (from: number, to: number) => {
+            rangeFrom = from;
+            rangeTo = to;
+            return b;
+          },
+          maybeSingle: async () => ({ data: BROADCAST, error: null }),
+          single: async () => ({ data: CONFIG, error: null }),
+          then: (
+            resolve: (r: { data: unknown[]; count?: number; error: null }) => unknown,
+          ) => {
+            if (table === 'broadcast_recipients') {
+              return resolve({
+                data: allFailed.slice(rangeFrom, rangeTo + 1),
+                count: allFailed.length,
+                error: null,
+              });
+            }
+            return resolve({ data: [], error: null });
+          },
+        };
+        return b;
+      },
+    } as unknown as SupabaseClient;
+
+    const result = await planBroadcastResume(pagedDb, 'acct-1', 'bc-1', 'failed');
+    expect(result.skippedUndeliverable).toBe(500);
+    expect(result.skippedCooldown).toBe(494);
+    expect(result.plan.planned).toHaveLength(406);
+    expect(result.remaining).toBe(0);
+  });
 });

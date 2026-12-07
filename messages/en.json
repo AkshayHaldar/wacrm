@@ -877,7 +877,9 @@
       "missingRecipientsHint": "{missing} contacts from the original count were never saved as recipient rows in this campaign. Create a new broadcast to reach the remaining contacts.",
       "retryProtectedTitle": "Failed recipients are protected from immediate retry",
       "retryProtectedHint": "{undeliverable} permanently undeliverable [131026] and {cooldown} in 72-hour marketing frequency-cap cooldown [131049].",
-      "retryExcludedHint": "Excluded from retry: {undeliverable} undeliverable [131026], {cooldown} in 72h [131049] cooldown."
+      "retryProtectedWithPermanentHint": "{undeliverable} permanently undeliverable [131026], {cooldown} in 72-hour cooldown [131049], and {permanent} blocked by Meta (opt-out / experiment / template).",
+      "retryExcludedHint": "Excluded from retry: {undeliverable} undeliverable [131026], {cooldown} in 72h [131049] cooldown.",
+      "retryExcludedWithPermanentHint": "Excluded from retry: {undeliverable} undeliverable [131026], {cooldown} in 72h [131049] cooldown, {permanent} non-retryable Meta errors."
     },
     "new": {
       "title": "New Broadcast",

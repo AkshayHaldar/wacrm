@@ -20,7 +20,63 @@ export type FailureSkipReason =
   | 'undeliverable_131026'
   | 'marketing_cap_cooldown'
   | 'contact_undeliverable'
-  | 'contact_marketing_cooldown';
+  | 'contact_marketing_cooldown'
+  | 'permanent_meta_error';
+
+/**
+ * Meta Cloud API delivery codes that should not be retried automatically
+ * on the same broadcast recipient:
+ * - 131050: Recipient opted out of marketing messages from this business.
+ * - 130472: Recipient's number is part of a Meta marketing experiment holdout.
+ * - 131021: Recipient cannot be the same as the sender business number.
+ * - 132xxx: Template missing / paused / disabled / parameter mismatch
+ *           (retrying with frozen recipient params will always fail).
+ */
+export const NON_RETRYABLE_META_CODES = new Set<number>([
+  130472,
+  131021,
+  131050,
+  132000,
+  132001,
+  132005,
+  132007,
+  132012,
+  132015,
+  132016,
+]);
+
+/**
+ * Extract a numeric Meta error code (e.g. `[131049]`, `(#130472)`, `code 131050`)
+ * from a stored `error_message` string.
+ */
+export function extractMetaErrorCode(
+  errorMessage: string | null | undefined,
+): number | null {
+  if (!errorMessage) return null;
+  const bracketMatch = errorMessage.match(/\[(\d{4,6})\]/);
+  if (bracketMatch) return Number(bracketMatch[1]);
+  const parenMatch = errorMessage.match(/\(#(\d{4,6})\)/);
+  if (parenMatch) return Number(parenMatch[1]);
+  const codeMatch = errorMessage.match(/\b(13\d{4})\b/);
+  if (codeMatch) return Number(codeMatch[1]);
+  return null;
+}
+
+export function isNonRetryableMetaFailure(
+  errorMessage: string | null | undefined,
+): boolean {
+  if (!errorMessage) return false;
+  const code = extractMetaErrorCode(errorMessage);
+  if (code !== null && NON_RETRYABLE_META_CODES.has(code)) {
+    return true;
+  }
+  const msg = errorMessage.toLowerCase();
+  return (
+    msg.includes('part of an experiment') ||
+    msg.includes('opted out of marketing') ||
+    msg.includes('chosen to stop receiving marketing')
+  );
+}
 
 export interface RetryEligibilityInput {
   status?: string | null;
@@ -104,7 +160,44 @@ export function evaluateRetryEligibility(
         return { retryable: false, reason: 'marketing_cap_cooldown' };
       }
     }
+    if (isNonRetryableMetaFailure(recipient.error_message)) {
+      return { retryable: false, reason: 'permanent_meta_error' };
+    }
   }
 
   return { retryable: true };
+}
+
+export interface OtherFailureGroup {
+  label: string;
+  count: number;
+  retryable: boolean;
+}
+
+/**
+ * Group non-131026 / non-131049 failure messages by error label so the
+ * broadcast detail panel can surface exact Meta error reasons.
+ */
+export function groupOtherFailures(
+  recipients: readonly Pick<RetryEligibilityInput, 'status' | 'error_message'>[],
+): OtherFailureGroup[] {
+  const counts = new Map<string, { count: number; retryable: boolean }>();
+  for (const r of recipients) {
+    if (r.status !== 'failed') continue;
+    const category = classifyRecipientFailure(r.error_message);
+    if (category === 'ecosystem_cap' || category === 'undeliverable') continue;
+    const label = r.error_message?.trim() || 'Unknown delivery failure';
+    const existing = counts.get(label);
+    if (existing) {
+      existing.count++;
+    } else {
+      counts.set(label, {
+        count: 1,
+        retryable: !isNonRetryableMetaFailure(r.error_message),
+      });
+    }
+  }
+  return Array.from(counts.entries())
+    .map(([label, info]) => ({ label, count: info.count, retryable: info.retryable }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }

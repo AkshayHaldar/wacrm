@@ -88,6 +88,7 @@ export async function POST(
       unsendable,
       skippedUndeliverable,
       skippedCooldown,
+      skippedPermanent,
     } = await planBroadcastResume(
       supabase,
       accountId,
@@ -122,6 +123,7 @@ export async function POST(
         unsendable,
         skipped_undeliverable: skippedUndeliverable,
         skipped_cooldown: skippedCooldown,
+        skipped_permanent: skippedPermanent,
       },
       { status: 202 }
     );

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyRecipientFailure,
   evaluateRetryEligibility,
+  extractMetaErrorCode,
+  groupOtherFailures,
   MARKETING_CAP_RETRY_COOLDOWN_MS,
 } from './broadcast-failures';
 
@@ -112,5 +114,49 @@ describe('evaluateRetryEligibility', () => {
         now
       )
     ).toEqual({ retryable: true });
+  });
+
+  it('excludes permanent Meta delivery failures (131050 opt-out, 130472 experiment, 132xxx template)', () => {
+    for (const msg of [
+      '[131050] Unable to deliver marketing message: user opted out of marketing messages',
+      '[130472] User number is part of an experiment',
+      '[132000] Number of parameters does not match the expected number of params',
+    ]) {
+      expect(
+        evaluateRetryEligibility(
+          {
+            status: 'failed',
+            error_message: msg,
+            sent_at: '2026-12-01T12:00:00Z',
+          },
+          now
+        )
+      ).toEqual({ retryable: false, reason: 'permanent_meta_error' });
+    }
+  });
+});
+
+describe('extractMetaErrorCode & groupOtherFailures', () => {
+  it('extracts Meta error codes from bracketed, parenthesized, and plain strings', () => {
+    expect(extractMetaErrorCode('[130472] Experiment')).toBe(130472);
+    expect(extractMetaErrorCode('(#131050) Opted out')).toBe(131050);
+    expect(extractMetaErrorCode('Meta error 132001')).toBe(132001);
+    expect(extractMetaErrorCode('Network timeout')).toBeNull();
+  });
+
+  it('groups non-131026 and non-131049 failures with counts and retryability', () => {
+    expect(
+      groupOtherFailures([
+        { status: 'failed', error_message: '[131049] Cap' },
+        { status: 'failed', error_message: '[131026] Undeliverable' },
+        { status: 'failed', error_message: '[130472] Experiment holdout' },
+        { status: 'failed', error_message: '[130472] Experiment holdout' },
+        { status: 'failed', error_message: 'Temporary 500 from Meta' },
+        { status: 'sent', error_message: 'Ignored non-failed row' },
+      ])
+    ).toEqual([
+      { label: '[130472] Experiment holdout', count: 2, retryable: false },
+      { label: 'Temporary 500 from Meta', count: 1, retryable: true },
+    ]);
   });
 });

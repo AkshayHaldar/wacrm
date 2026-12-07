@@ -877,7 +877,9 @@
       "missingRecipientsHint": "원래 수신자 중 {missing}명이 이 캠페인에 저장되지 않았습니다. 나머지 연락처에 보내려면 새 브로드캐스트를 만드세요.",
       "retryProtectedTitle": "실패한 수신자는 즉시 재전송에서 보호됨",
       "retryProtectedHint": "영구 전송 불가 [131026] {undeliverable}명, 72시간 마케팅 빈도 제한 대기 [131049] {cooldown}명.",
-      "retryExcludedHint": "재전송 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명."
+      "retryProtectedWithPermanentHint": "영구 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명, 재시도 불가 Meta 오류 {permanent}명.",
+      "retryExcludedHint": "재전송 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명.",
+      "retryExcludedWithPermanentHint": "재전송 제외: 전송 불가 [131026] {undeliverable}명, 72시간 대기 [131049] {cooldown}명, 재시도 불가 Meta 오류 {permanent}명."
     },
     "new": {
       "title": "새 브로드캐스트",

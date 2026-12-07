@@ -877,7 +877,9 @@
       "missingRecipientsHint": "{missing} contatos da contagem original não foram salvos nesta campanha. Crie um novo disparo para alcançar os contatos restantes.",
       "retryProtectedTitle": "Destinatários com falha protegidos contra nova tentativa imediata",
       "retryProtectedHint": "{undeliverable} permanentemente não entregáveis [131026] e {cooldown} em pausa de 72h por limite de marketing [131049].",
-      "retryExcludedHint": "Excluídos da nova tentativa: {undeliverable} não entregáveis [131026], {cooldown} em pausa de 72h [131049]."
+      "retryProtectedWithPermanentHint": "{undeliverable} não entregáveis [131026], {cooldown} em pausa de 72h [131049] e {permanent} bloqueados pela Meta (opt-out / experimento / modelo).",
+      "retryExcludedHint": "Excluídos da nova tentativa: {undeliverable} não entregáveis [131026], {cooldown} em pausa de 72h [131049].",
+      "retryExcludedWithPermanentHint": "Excluídos da nova tentativa: {undeliverable} não entregáveis [131026], {cooldown} em pausa de 72h [131049], {permanent} erros não retentáveis da Meta."
     },
     "new": {
       "title": "Novo disparo",

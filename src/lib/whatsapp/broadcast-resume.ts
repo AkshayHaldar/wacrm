@@ -119,6 +119,8 @@ export interface ResumePlan {
   skippedUndeliverable: number;
   /** Failed rows skipped because they are within the 72h [131049] cooldown. */
   skippedCooldown: number;
+  /** Failed rows skipped due to other non-retryable Meta errors (e.g. [131050], [130472]). */
+  skippedPermanent: number;
 }
 
 interface RecipientContactJoin {
@@ -175,85 +177,115 @@ export async function planBroadcastResume(
   }
 
   const statuses = scopeStatuses(scope);
-  const {
-    data: rawRows,
-    count: inScopeCount,
-    error: recError,
-  } = await db
-    .from('broadcast_recipients')
-    .select(
-      'id, status, error_message, sent_at, created_at, template_params, contact:contacts(phone, whatsapp_undeliverable, marketing_cooldown_until)',
-      { count: 'exact' }
-    )
-    .eq('broadcast_id', broadcastId)
-    .in('status', statuses)
-    // Oldest first, so repeated capped passes chew through the backlog
-    // in a stable order instead of re-picking the same slice.
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .range(0, RESUME_MAX_PER_REQUEST - 1);
-
-  if (recError) {
-    console.error('[broadcast-resume] recipient load failed:', recError.message);
-    throw new BroadcastError('internal', 'Failed to load recipients', 500);
-  }
-
-  const rows = (rawRows ?? []) as RecipientRow[];
   const now = new Date();
+  const pageSize = RESUME_MAX_PER_REQUEST;
 
   // A recipient whose contact has no usable phone can never send. Stamp
   // it failed now: leaving it 'pending' would keep the broadcast in
   // 'sending' forever, which is the very symptom being fixed.
+  //
+  // Scan pages until we fill one pass (`RESUME_MAX_PER_REQUEST` sendable
+  // rows) or exhaust the in-scope rows. Skipped failed rows (131026 /
+  // 131049 / permanent Meta errors) stay in `status = 'failed'`, so
+  // loading only page 0 (`.range(0, 999)`) would strand retryable rows
+  // sitting past index 999 whenever >1,000 failed rows exist.
   const sendable: RecipientRow[] = [];
   const unsendable: string[] = [];
   const suppressedPending: { id: string; reason: string }[] = [];
+  const seenIds = new Set<string>();
+  let inScopeCount: number | null = null;
+  let totalExamined = 0;
+  let offset = 0;
   let skippedUndeliverable = 0;
   let skippedCooldown = 0;
+  let skippedPermanent = 0;
 
-  for (const row of rows) {
-    const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
-    if (!isValidE164(sanitized)) {
-      unsendable.push(row.id);
-      continue;
+  while (sendable.length < RESUME_MAX_PER_REQUEST) {
+    const {
+      data: rawRows,
+      count,
+      error: recError,
+    } = await db
+      .from('broadcast_recipients')
+      .select(
+        'id, status, error_message, sent_at, created_at, template_params, contact:contacts(phone, whatsapp_undeliverable, marketing_cooldown_until)',
+        offset === 0 ? { count: 'exact' } : undefined
+      )
+      .eq('broadcast_id', broadcastId)
+      .in('status', statuses)
+      // Oldest first, so repeated capped passes chew through the backlog
+      // in a stable order instead of re-picking the same slice.
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (recError) {
+      console.error('[broadcast-resume] recipient load failed:', recError.message);
+      throw new BroadcastError('internal', 'Failed to load recipients', 500);
     }
 
-    const rowStatus = row.status ?? (scope === 'failed' ? 'failed' : 'pending');
-    const eligibility = evaluateRetryEligibility(
-      {
-        status: rowStatus,
-        error_message: row.error_message,
-        sent_at: row.sent_at,
-        created_at: row.created_at,
-        contact: joinedContact(row),
-      },
-      now
-    );
+    if (offset === 0 && typeof count === 'number') {
+      inScopeCount = count;
+    }
 
-    if (!eligibility.retryable) {
-      if (
-        eligibility.reason === 'undeliverable_131026' ||
-        eligibility.reason === 'contact_undeliverable'
-      ) {
-        skippedUndeliverable++;
-        if (rowStatus === 'pending') {
-          suppressedPending.push({
-            id: row.id,
-            reason: '[131026] Skipped: contact previously marked undeliverable on WhatsApp',
-          });
-        }
-      } else {
-        skippedCooldown++;
-        if (rowStatus === 'pending') {
-          suppressedPending.push({
-            id: row.id,
-            reason: '[131049] Skipped: contact in 72h Meta marketing frequency-cap cooldown',
-          });
-        }
+    const page = (rawRows ?? []) as RecipientRow[];
+    if (page.length === 0) break;
+    totalExamined += page.length;
+
+    for (const row of page) {
+      if (seenIds.has(row.id)) continue;
+      seenIds.add(row.id);
+
+      const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
+      if (!isValidE164(sanitized)) {
+        unsendable.push(row.id);
+        continue;
       }
-      continue;
+
+      const rowStatus = row.status ?? (scope === 'failed' ? 'failed' : 'pending');
+      const eligibility = evaluateRetryEligibility(
+        {
+          status: rowStatus,
+          error_message: row.error_message,
+          sent_at: row.sent_at,
+          created_at: row.created_at,
+          contact: joinedContact(row),
+        },
+        now
+      );
+
+      if (!eligibility.retryable) {
+        if (
+          eligibility.reason === 'undeliverable_131026' ||
+          eligibility.reason === 'contact_undeliverable'
+        ) {
+          skippedUndeliverable++;
+          if (rowStatus === 'pending') {
+            suppressedPending.push({
+              id: row.id,
+              reason: '[131026] Skipped: contact previously marked undeliverable on WhatsApp',
+            });
+          }
+        } else if (eligibility.reason === 'permanent_meta_error') {
+          skippedPermanent++;
+        } else {
+          skippedCooldown++;
+          if (rowStatus === 'pending') {
+            suppressedPending.push({
+              id: row.id,
+              reason: '[131049] Skipped: contact in 72h Meta marketing frequency-cap cooldown',
+            });
+          }
+        }
+        continue;
+      }
+
+      sendable.push(row);
     }
 
-    sendable.push(row);
+    if (page.length < pageSize) break;
+    if (inScopeCount !== null && totalExamined >= inScopeCount) break;
+    offset += pageSize;
   }
 
   for (const ids of chunk(unsendable)) {
@@ -284,21 +316,26 @@ export async function planBroadcastResume(
   }
 
   const slice = sendable.slice(0, RESUME_MAX_PER_REQUEST);
-  const unloaded = Math.max(0, (inScopeCount ?? rows.length) - rows.length);
+  const unloaded = Math.max(0, (inScopeCount ?? totalExamined) - totalExamined);
   const remaining = sendable.length - slice.length + unloaded;
 
   if (slice.length === 0) {
-    let nothingMessage =
-      scope === 'failed'
-        ? 'This broadcast has no failed recipients to retry'
-        : 'This broadcast has no recipients left to send';
-    if (skippedUndeliverable > 0 && skippedCooldown > 0) {
-      nothingMessage = `No retryable recipients: ${skippedUndeliverable} permanently undeliverable [131026] and ${skippedCooldown} in 72h marketing frequency-cap cooldown [131049].`;
-    } else if (skippedUndeliverable > 0) {
-      nothingMessage = `No retryable recipients: ${skippedUndeliverable} permanently undeliverable [131026] cannot be retried.`;
-    } else if (skippedCooldown > 0) {
-      nothingMessage = `No retryable recipients: ${skippedCooldown} hit Meta's [131049] marketing cap and are in a 72-hour cooldown.`;
+    const skipParts: string[] = [];
+    if (skippedUndeliverable > 0) {
+      skipParts.push(`${skippedUndeliverable} permanently undeliverable [131026]`);
     }
+    if (skippedCooldown > 0) {
+      skipParts.push(`${skippedCooldown} in 72h marketing frequency-cap cooldown [131049]`);
+    }
+    if (skippedPermanent > 0) {
+      skipParts.push(`${skippedPermanent} blocked by permanent Meta errors (opt-out/experiment/template)`);
+    }
+    const nothingMessage =
+      skipParts.length > 0
+        ? `No retryable recipients: ${skipParts.join(', ')}.`
+        : scope === 'failed'
+          ? 'This broadcast has no failed recipients to retry'
+          : 'This broadcast has no recipients left to send';
     throw new BroadcastError('nothing_to_resume', nothingMessage, 400);
   }
 
@@ -366,6 +403,7 @@ export async function planBroadcastResume(
     unsendable: unsendable.length,
     skippedUndeliverable,
     skippedCooldown,
+    skippedPermanent,
   };
 }
 

@@ -66,6 +66,7 @@ import {
 import {
   classifyRecipientFailure,
   evaluateRetryEligibility,
+  groupOtherFailures,
 } from '@/lib/whatsapp/broadcast-failures';
 
 const DELIVERY_LOCK_STALE_MS = 30 * 60 * 1000;
@@ -271,6 +272,7 @@ export default function BroadcastDetailPage() {
     let retryableFailed = 0;
     let skippedUndeliverable = 0;
     let skippedCooldown = 0;
+    let skippedPermanent = 0;
     const nowDate = new Date(nowMs);
 
     for (const r of recipients) {
@@ -288,6 +290,8 @@ export default function BroadcastDetailPage() {
           eligibility.reason === 'contact_undeliverable'
         ) {
           skippedUndeliverable++;
+        } else if (eligibility.reason === 'permanent_meta_error') {
+          skippedPermanent++;
         } else {
           skippedCooldown++;
         }
@@ -301,6 +305,8 @@ export default function BroadcastDetailPage() {
       retryableFailed,
       skippedUndeliverable,
       skippedCooldown,
+      skippedPermanent,
+      otherBreakdown: other > 0 ? groupOtherFailures(recipients) : [],
     };
   }, [recipients, nowMs]);
 
@@ -580,7 +586,9 @@ export default function BroadcastDetailPage() {
     broadcast.total_recipients - recipients.length,
   );
   const nonRetryableCount =
-    errorStats.skippedUndeliverable + errorStats.skippedCooldown;
+    errorStats.skippedUndeliverable +
+    errorStats.skippedCooldown +
+    errorStats.skippedPermanent;
   // A campaign whose tab went away sits in 'sending' with recipients
   // still pending and nothing actively moving them. Name that state rather
   // than leaving a permanently pulsing "sending" badge.
@@ -836,17 +844,29 @@ export default function BroadcastDetailPage() {
                 ? t('resumeStalledHint', { count: pendingCount })
                 : retryableCount > 0
                   ? t('resumeHint', { count: retryableCount })
-                  : t('retryProtectedHint', {
-                      undeliverable: errorStats.skippedUndeliverable,
-                      cooldown: errorStats.skippedCooldown,
-                    })}
+                  : errorStats.skippedPermanent > 0
+                    ? t('retryProtectedWithPermanentHint', {
+                        undeliverable: errorStats.skippedUndeliverable,
+                        cooldown: errorStats.skippedCooldown,
+                        permanent: errorStats.skippedPermanent,
+                      })
+                    : t('retryProtectedHint', {
+                        undeliverable: errorStats.skippedUndeliverable,
+                        cooldown: errorStats.skippedCooldown,
+                      })}
             </p>
             {retryableCount > 0 && nonRetryableCount > 0 && (
               <p className="mt-1 text-xs text-amber-400">
-                {t('retryExcludedHint', {
-                  undeliverable: errorStats.skippedUndeliverable,
-                  cooldown: errorStats.skippedCooldown,
-                })}
+                {errorStats.skippedPermanent > 0
+                  ? t('retryExcludedWithPermanentHint', {
+                      undeliverable: errorStats.skippedUndeliverable,
+                      cooldown: errorStats.skippedCooldown,
+                      permanent: errorStats.skippedPermanent,
+                    })
+                  : t('retryExcludedHint', {
+                      undeliverable: errorStats.skippedUndeliverable,
+                      cooldown: errorStats.skippedCooldown,
+                    })}
               </p>
             )}
           </div>
@@ -959,6 +979,23 @@ export default function BroadcastDetailPage() {
                 <p className="mt-1 text-muted-foreground">
                   These numbers are not registered on WhatsApp or have blocked messaging. Clean cold contacts to protect your Meta phone number quality score.
                 </p>
+              </div>
+            )}
+            {errorStats.otherBreakdown.length > 0 && (
+              <div className="rounded-lg border border-amber-500/20 bg-background/50 p-3 md:col-span-2">
+                <span className="font-semibold text-foreground">
+                  Other Meta Delivery Errors: {errorStats.other} recipients
+                </span>
+                <ul className="mt-1.5 space-y-1 text-muted-foreground">
+                  {errorStats.otherBreakdown.slice(0, 5).map((item) => (
+                    <li key={item.label} className="flex items-start justify-between gap-2">
+                      <span className="break-words">{item.label}</span>
+                      <span className="shrink-0 font-medium text-foreground">
+                        {item.count} {item.retryable ? '(retryable)' : '(non-retryable)'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>
